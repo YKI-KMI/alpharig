@@ -10,22 +10,15 @@ from alpharig.features.fold import FoldGuard, FoldViolationError
 from alpharig.features.importance import (
     ClusterImportance,
     cluster_permutation_importance,
-    permutation_importance,
     r2_score_numpy,
 )
-from alpharig.features.inputs import (
-    SignalInputs,
-    build_signal_inputs,
-    safe_log,
-    trailing_adv,
-)
+from alpharig.features.inputs import SignalInputs, build_signal_inputs
 from alpharig.features.interactions import (
     InteractionBuild,
     InteractionRegistry,
     InteractionSpec,
     UndeclaredInteractionError,
     all_pairs_count,
-    effect_table,
     interaction_column,
     marginal_effect,
     zero_crossing_z,
@@ -99,19 +92,15 @@ __all__ = [
     "cluster_permutation_importance",
     "correlation_clusters",
     "correlation_distance",
-    "effect_table",
     "ewma_decay",
     "ewma_lambda",
     "half_life_from_decay",
     "half_life_from_lambda",
     "interaction_column",
     "marginal_effect",
-    "permutation_importance",
     "prune_redundant",
     "pruning_report",
     "r2_score_numpy",
-    "safe_log",
     "signal",
-    "trailing_adv",
     "zero_crossing_z",
 ]

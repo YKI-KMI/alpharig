@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
+import pandas as pd
 import typer
 from pydantic import ValidationError
 
@@ -15,8 +16,15 @@ from alpharig.data.quality import (
     check_membership,
     check_prices,
 )
+from alpharig.features.transforms import (
+    CrossSectionalZScore,
+    FeaturePipeline,
+    Winsorizer,
+)
+from alpharig.labels import cross_sectional_ic, forward_returns
 from alpharig.stages import format_plan
-from alpharig.synth.generator import PanelSpec, SyntheticPanelGenerator
+from alpharig.synth.generator import PanelSpec, SyntheticPanel, SyntheticPanelGenerator
+from alpharig.validation import Audit, PurgedWalkForward
 
 app = typer.Typer(
     add_completion=False,
@@ -130,6 +138,72 @@ def synth(
             "downstream result as biased.",
             err=True,
         )
+
+
+@app.command()
+def audit(
+    panel: Optional[Path] = typer.Option(
+        None, "--panel", "-p", help="Saved synthetic panel directory; generated if omitted."
+    ),
+    stocks: int = typer.Option(80, "--stocks", help="Names when generating a panel."),
+    periods: int = typer.Option(260, "--periods", help="Periods when generating a panel."),
+    seed: int = typer.Option(11, "--seed", help="Seed when generating a panel."),
+) -> None:
+    """Run the leakage audit and print the verdict on the first line."""
+    if panel is not None:
+        data = SyntheticPanel.read(panel)
+        subject = str(panel)
+    else:
+        spec = PanelSpec(n_stocks=stocks, n_periods=periods, seed=seed)
+        data = SyntheticPanelGenerator(spec).generate()
+        subject = f"synthetic panel seed={seed}"
+
+    returns = (
+        data.returns.pivot(index="date", columns="ticker", values="ret")
+        .sort_index()
+        .astype(float)
+    )
+    calendar = returns.index
+    horizon = 5
+    momentum = returns.rolling(20, min_periods=10).sum().shift(1)
+    split = PurgedWalkForward(
+        calendar, horizon=horizon, embargo=horizon, n_folds=5, test_size=10
+    )
+    target = forward_returns(returns, horizon)
+    scored_ic: list[pd.Series] = []
+    audit_fold = split.folds[-1].guard
+    audit_pipeline = FeaturePipeline(
+        [Winsorizer(0.01, 0.99), CrossSectionalZScore(clip=3.0)], name="audit"
+    )
+    for fold in split.folds:
+        pipeline = FeaturePipeline(
+            [Winsorizer(0.01, 0.99), CrossSectionalZScore(clip=3.0)],
+            name=f"audit-{fold.guard.fold_id}",
+        )
+        pipeline.fit(momentum, fold.guard)
+        scored = pipeline.transform(momentum).loc[fold.guard.test_dates]
+        scored_ic.append(
+            cross_sectional_ic(scored, target.loc[fold.guard.test_dates])
+        )
+        if fold.guard.fold_id == audit_fold.fold_id:
+            audit_pipeline = pipeline
+    ic = pd.concat(scored_ic)
+
+    audit_run = Audit(subject)
+    audit_run.stage_order(("data", "features", "labels", "validation"))
+    audit_run.canary(returns)
+    audit_run.plausibility(ic, n_trials=1)
+    audit_run.fit_inside_fold(audit_pipeline.transforms, momentum, audit_fold)
+    audit_run.universe_point_in_time(data.universe(), calendar)
+    report = audit_run.report()
+
+    for line in report.lines():
+        typer.echo(line)
+    typer.echo(
+        f"scored {len(ic)} out-of-sample dates across {len(split.folds)} purged "
+        f"folds; last fold {audit_fold.describe()}"
+    )
+    typer.echo(RESEARCH_ONLY)
 
 
 @app.command()

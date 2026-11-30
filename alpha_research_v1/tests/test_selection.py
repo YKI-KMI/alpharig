@@ -7,11 +7,7 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import Ridge
 
-from alpharig.features.importance import (
-    cluster_permutation_importance,
-    permutation_importance,
-    r2_score_numpy,
-)
+from alpharig.features.importance import cluster_permutation_importance, r2_score_numpy
 from alpharig.features.redundancy import (
     correlation_clusters,
     correlation_distance,
@@ -107,20 +103,6 @@ def test_cluster_importance_dominates_solo_importance():
     assert list(table["cluster"])[0] == "momentum"
     assert (table["solo_is"] == "report-only").all()
     assert "largest cluster importance: momentum" in importance.summary()
-
-
-def test_solo_permutation_importance_is_sorted_and_reproducible():
-    features, target = _feature_set()
-    model = Ridge(alpha=0.1).fit(features.to_numpy(), target)
-
-    def predict(frame: pd.DataFrame) -> np.ndarray:
-        return model.predict(np.asarray(frame, dtype=float))
-
-    first = permutation_importance(predict, features, target, n_repeats=3, seed=1)
-    second = permutation_importance(predict, features, target, n_repeats=3, seed=1)
-    pd.testing.assert_series_equal(first, second)
-    assert first.is_monotonic_decreasing
-    assert set(first.index) == set(features.columns)
 
 
 def test_cluster_importance_requires_disjoint_non_empty_clusters():

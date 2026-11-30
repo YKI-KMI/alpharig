@@ -15,7 +15,8 @@ from __future__ import annotations
 import hashlib
 import inspect
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Protocol
 
 import pandas as pd
 
@@ -63,6 +64,10 @@ class SignalSpec:
         means the inputs are already point-in-time.
     half_life:
         Optional decay half-life the signal was designed around.
+    peak_horizon:
+        Horizon with the highest scanned IC, once a horizon scan has run.
+    recommended_horizon:
+        Refined recommendation from that scan, in periods.
     """
 
     name: str
@@ -73,6 +78,8 @@ class SignalSpec:
     description: str = ""
     release_lag: int = 0
     half_life: float | None = None
+    peak_horizon: int | None = None
+    recommended_horizon: float | None = None
 
     @property
     def key(self) -> str:
@@ -86,6 +93,13 @@ class SignalSpec:
         except (OSError, TypeError):  # pragma: no cover - interactive functions
             source = repr(self.func)
         return "sha256:" + hashlib.sha256(source.encode("utf-8")).hexdigest()[:16]
+
+
+class HorizonScanLike(Protocol):
+    """Shape of a horizon scan result, kept structural to avoid a layering loop."""
+
+    peak_horizon: int
+    recommended_horizon: float
 
 
 class SignalRegistry:
@@ -138,15 +152,29 @@ class SignalRegistry:
         self._hashes[key] = digest
         return spec
 
-    def unregister(self, name: str, version: int) -> None:
-        """Remove one version (test cleanup and explicit retirement only)."""
-        key = (name, version)
-        self._specs.pop(key, None)
-        self._hashes.pop(key, None)
-
     # ------------------------------------------------------------------
     # introspection
     # ------------------------------------------------------------------
+    def record_horizon(
+        self,
+        name: str,
+        scan: HorizonScanLike,
+        version: int | None = None,
+    ) -> SignalSpec:
+        """Attach a horizon scan's peak and recommendation to a signal.
+
+        The implementation and its source hash are untouched, so this annotates
+        an existing version rather than creating a new one.
+        """
+        spec = self.get(name, version)
+        updated = replace(
+            spec,
+            peak_horizon=int(scan.peak_horizon),
+            recommended_horizon=float(scan.recommended_horizon),
+        )
+        self._specs[(updated.name, updated.version)] = updated
+        return updated
+
     def versions(self, name: str) -> tuple[int, ...]:
         """Registered versions of ``name``, ascending."""
         return tuple(sorted(v for (n, v) in self._specs if n == name))
@@ -191,6 +219,8 @@ class SignalRegistry:
                 "lookback": spec.lookback,
                 "release_lag": spec.release_lag,
                 "half_life": spec.half_life,
+                "peak_horizon": spec.peak_horizon,
+                "recommended_horizon": spec.recommended_horizon,
                 "description": spec.description,
             }
             for spec in self

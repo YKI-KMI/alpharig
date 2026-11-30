@@ -11,7 +11,7 @@ would have created.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 import pandas as pd
@@ -129,16 +129,6 @@ class InteractionBuild:
         return pd.concat(frames, ignore_index=True).loc[
             :, ["date", "ticker", "interaction", "value"]
         ]
-
-    def as_dict(self) -> dict[str, object]:
-        """JSON-friendly summary for a run record."""
-        return {
-            "declared": list(self.declared),
-            "n_interactions": self.n_interactions,
-            "all_pairs_would_create": self.all_pairs,
-            "suppressed": self.suppressed,
-            "warnings": list(self.warnings),
-        }
 
 
 class InteractionRegistry:
@@ -289,17 +279,3 @@ def zero_crossing_z(beta1: float, beta3: float) -> float | None:
     if beta3 == 0:
         return None
     return -beta1 / beta3
-
-
-def effect_table(
-    beta1: float,
-    beta3: float,
-    conditioner: Sequence[float] = (0.0, 0.5, 1.0),
-) -> pd.DataFrame:
-    """Tabulate the marginal effect across conditioner values."""
-    return pd.DataFrame(
-        {
-            "conditioner": list(conditioner),
-            "effect": [marginal_effect(beta1, beta3, z) for z in conditioner],
-        }
-    )

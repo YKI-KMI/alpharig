@@ -11,7 +11,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-import numpy as np
 import pandas as pd
 
 from alpharig.data.universe import PointInTimeUniverse, UniverseRules
@@ -200,14 +199,3 @@ def build_signal_inputs(
     )
 
 
-def trailing_adv(inputs: SignalInputs, window: int = 20) -> pd.DataFrame:
-    """Trailing mean dollar volume up to ``as_of`` (causal)."""
-    if window <= 0:
-        raise ValueError("window must be positive")
-    return inputs.dollar_volume().rolling(window, min_periods=max(1, window // 2)).mean()
-
-
-def safe_log(frame: pd.DataFrame) -> pd.DataFrame:
-    """Natural log of a strictly positive, non-finite-safe frame."""
-    values = frame.astype(float).where(frame > 0)
-    return np.log(values)

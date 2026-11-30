@@ -6,8 +6,9 @@ alpharig is a research framework whose first job is not to find alpha. Its
 first job is to make it hard to fool ourselves. Point-in-time data, purged
 date-grouped validation, fold-only preprocessing, an append-only trial ledger,
 a single-use holdout and a leakage audit are designed into the plumbing rather
-than bolted on at the end. Stages 0–2 exist today; the audit itself arrives in
-Stage 4, and nothing produced before it should be described as audited.
+than bolted on at the end. Stages 0–4 exist today: the validation harness and
+the audit that tries to make each result fail are in place, so a number can now
+be reported with a verdict attached.
 
 > **Research only.** Nothing in this repository is investment advice. Outputs
 > must not be used to place orders or manage capital without independent
@@ -23,8 +24,8 @@ and run `alpharig stages --verbose`.
 | 0 | Ground rules and scaffolding | done |
 | 1 | Data layer and synthetic lab | done |
 | 2 | Signal library and feature engine | done |
-| 3 | Labels and targets | pending |
-| 4 | Validation harness and leakage audit | pending |
+| 3 | Labels and targets | done |
+| 4 | Validation harness and leakage audit | done |
 | 5 | Models, baseline gate, trial ledger | pending |
 | 6 | Blending, orthogonalisation, regimes | pending |
 | 7 | Positions, costs, capacity | pending |
@@ -125,6 +126,49 @@ alpharig stages --verbose
   report-only, because a clone left alone in a correlated family looks
   worthless precisely when the family is doing all the work.
 
+## What Stage 3 provides
+
+- **Target registry with declared compatibility** (`alpharig.labels.targets`).
+  Raw, excess, residual, volatility-scaled, rank (ordinal/uniform/Gaussian),
+  binary-median and ordinal-quintile targets. A direction-only target rejects
+  any mapper that sizes by magnitude, so `binary_median` with `zscore` raises
+  `TargetCompatibilityError` instead of producing a meaningless backtest.
+- **Label windows on every target** (`label_start`, `label_end`). A target
+  knows which dates its return spans; Stage 4's purge consumes exactly that.
+- **Overlap accounting** (`alpharig.labels.overlap`). `n_eff = n / horizon`,
+  overconfidence `sqrt(h)`, mean label uniqueness and non-overlapping sampling.
+  A naive t of 3.0 on 1,500 rows at h=15 is worth 0.77.
+- **Horizon scan** (`alpharig.labels.scan`). Rank IC over 1/2/5/10/20/60
+  periods, the peak, and a parabola-refined recommendation stored on the
+  signal with `SignalRegistry.record_horizon`.
+- **Robustness** (`winsorise_cross_section`, `huber_weights`, `squared_share`).
+  The +8 in `+8, +1, -2, +3, -6` carries 64/114 = 56% of the squared
+  variation, which is why a raw target is winsorised or fitted with a Huber
+  loss rather than plain least squares.
+
+## What Stage 4 provides
+
+- **Purged, embargoed walk-forward** (`alpharig.validation.purged`). Rows whose
+  label window or feature lookback touches the test block are removed, whole
+dates only: 5 folds over 500 days with a 10-day label and 10-day embargo lose
+  exactly 20% of the calendar, and every lost day is accounted for.
+- **Standing diagnostics** (`alpharig.validation.diagnostics`). Null IC
+  standard error `1/sqrt(T)`, the best-of-N noise band `sqrt(2 ln N)/sqrt(T)`,
+  the row-versus-date confidence gap (`sqrt(N)`), a shuffled-label null and the
+  naive-versus-corrected t.
+- **The audit** (`alpharig.validation.audit`). Five probes that try to make a
+  result fail: canary (plant tomorrow's return and require the scoring path to
+  find it), plausibility (reject a too-good IC), fit-inside-fold (every
+  transform must carry the fold it was fitted in, and a full-panel fit must be
+  refused), stage order, and universe point-in-time membership.
+- **CLI** (`alpharig audit`). Runs the whole harness on a synthetic panel and
+  prints `PASS`, `SUSPECT` or `FAIL` on line one, then the finding that
+  justifies it.
+
+```bash
+alpharig audit --stocks 80 --periods 260 --seed 11
+```
+
 ## Repository layout
 
 ```
@@ -139,13 +183,14 @@ alpharig/
     synth/                 # synthetic oracle generator
     stats/                 # effective sample size, panel statistics
     features/              # signals, transforms, interactions, redundancy
+    labels/                # targets, label windows, overlap, horizon scan
+    validation/            # purged walk-forward, diagnostics, leakage audit
     stages.py              # executable stage registry
     cli.py
   tests/
 ```
 
-Later stages add `labels/`, `validation/`, `models/`, `selection/`,
-`portfolio/` and `monitor/`.
+Later stages add `models/`, `selection/`, `portfolio/` and `monitor/`.
 
 ## Data-source limits (free sources)
 

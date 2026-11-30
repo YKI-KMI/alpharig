@@ -507,12 +507,6 @@ class FeaturePipeline:
             current = transformer.transform(current)
         return current
 
-    def fit_transform(self, frame: pd.DataFrame, fold: FoldGuard | None) -> pd.DataFrame:
-        """Fit on training rows and transform the same rows."""
-        if fold is None:
-            raise FoldViolationError(f"{self.name}.fit requires a FoldGuard")
-        return self.fit(fold.train_frame(frame), fold).transform(fold.train_frame(frame))
-
     def state(self) -> dict[str, Any]:
         """Provenance for every step."""
         return {"pipeline": self.name,

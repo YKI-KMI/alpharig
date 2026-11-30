@@ -56,7 +56,7 @@ STAGES: tuple[Stage, ...] = (
         title="Labels and targets",
         goal="Target registry with compatibility checks, horizon scan per signal, overlap accounting and non-overlapping sampling.",
         gate="Rank/binary label examples, squared-return share, n_eff and t-stat correction, horizon recovery, vol-scale causality.",
-        status="pending",
+        status="done",
     ),
     Stage(
         number=4,
@@ -64,7 +64,7 @@ STAGES: tuple[Stage, ...] = (
         title="Validation harness and leakage audit",
         goal="Purged, embargoed, date-grouped walk-forward; standing diagnostics; canary and fit-inside-fold audit.",
         gate="Exact purge/embargo day arithmetic, 20% loss test, feature-lookback purge, null IC SE, canary detection, fit-before-split flag.",
-        status="pending",
+        status="done",
     ),
     Stage(
         number=5,

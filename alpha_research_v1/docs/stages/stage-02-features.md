@@ -10,7 +10,7 @@ lookbacks), Stage 5 (models need a fold-safe feature matrix).
 - [x] `features/fold.py` — `FoldGuard` with `assert_train_frame`,
       `assert_test_frame`, `train_frame`, `test_frame`; `FoldViolationError`.
 - [x] `features/inputs.py` — `SignalInputs` (truncated at `as_of`, universe
-      masked), `build_signal_inputs`, `trailing_adv`, `safe_log`.
+      masked) and `build_signal_inputs`.
 - [x] `features/transforms.py` — cross-sectional z-score and rank, in-fold
       winsoriser, robust scaler, neutraliser, lag, rolling statistic, EWMA,
       and `FeaturePipeline`. EWMA helpers: `ewma_lambda`, `ewma_decay`,
@@ -22,12 +22,11 @@ lookbacks), Stage 5 (models need a fold-safe feature matrix).
       revenue growth, log dollar volume, Amihud illiquidity).
 - [x] `features/interactions.py` — `InteractionRegistry`, rationale required,
       `InteractionBuild`, `all_pairs_count`, `marginal_effect`,
-      `zero_crossing_z`, `effect_table`.
+      `zero_crossing_z`.
 - [x] `features/redundancy.py` — correlation distance, hierarchical clustering,
       medoid pruning, `pruning_report`.
-- [x] `features/importance.py` — solo permutation importance and
-      cluster permutation importance (MDA), with solo explicitly marked
-      report-only.
+- [x] `features/importance.py` — cluster permutation importance (MDA) with
+      its solo comparison explicitly marked report-only.
 
 ## Acceptance tests
 

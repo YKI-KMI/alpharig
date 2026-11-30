@@ -10,7 +10,6 @@ from alpharig.features.interactions import (
     InteractionRegistry,
     UndeclaredInteractionError,
     all_pairs_count,
-    effect_table,
     interaction_column,
     marginal_effect,
     zero_crossing_z,
@@ -107,9 +106,7 @@ def test_interaction_effect_arithmetic():
     assert marginal_effect(beta1, beta3, zero_crossing_z(beta1, beta3)) == pytest.approx(
         0.0, abs=0.01
     )
-    table = effect_table(beta1, beta3)
-    assert list(table["conditioner"]) == [0.0, 0.5, 1.0]
-    assert table["effect"].iloc[0] > 0 > table["effect"].iloc[-1]
+    assert marginal_effect(beta1, beta3, 1.0) < 0 < marginal_effect(beta1, beta3, 0.0)
 
 
 def test_zero_crossing_is_none_without_an_interaction():

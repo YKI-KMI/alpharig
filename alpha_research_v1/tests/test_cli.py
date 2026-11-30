@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -89,11 +90,26 @@ def test_synth_reports_conditional_ic_for_interaction_panels(tmp_path: Path):
     assert "pooled IC is not the target" in result.output
 
 
-def test_synth_output_does_not_point_at_a_command_that_does_not_exist(tmp_path: Path):
+def test_synth_output_only_names_commands_that_exist(tmp_path: Path):
     result = runner.invoke(
-        app,
-        ["synth", "--out", str(tmp_path / "lab"), "--stocks", "40", "--periods", "120"],
+        app, ["synth", "--out", str(tmp_path / "lab"), "--stocks", "40", "--periods", "120"],
     )
     assert result.exit_code == 0, result.output
-    assert "alpharig audit" not in result.output
-    assert "run `alpharig" not in result.output
+    known = {
+        command.name or getattr(command.callback, "__name__", "")
+        for command in app.registered_commands
+    }
+    named = set(re.findall(r"alpharig ([a-z][a-z-]*)", result.output))
+    assert named <= known, f"output points at unknown commands: {sorted(named - known)}"
+
+
+def test_audit_command_prints_a_verdict_first():
+    result = runner.invoke(
+        app, ["audit", "--stocks", "60", "--periods", "180", "--seed", "7"]
+    )
+    assert result.exit_code == 0, result.output
+    first = result.output.splitlines()[0]
+    assert first.split(":")[0] in {"PASS", "SUSPECT", "FAIL"}
+    assert "canary" in result.output
+    assert "universe_pit" in result.output
+    assert "RESEARCH ONLY" in result.output

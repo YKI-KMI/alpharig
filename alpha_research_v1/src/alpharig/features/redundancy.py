@@ -64,15 +64,6 @@ class ClusterReport:
         """Only the clusters that actually contain redundancy."""
         return {k: v for k, v in self.clusters.items() if len(v) > 1}
 
-    def summary(self) -> pd.DataFrame:
-        """One row per cluster: label, size and members."""
-        return pd.DataFrame(
-            [
-                {"cluster": label, "size": len(members), "members": ", ".join(members)}
-                for label, members in sorted(self.clusters.items())
-            ]
-        )
-
 
 def correlation_distance(correlations: pd.DataFrame) -> pd.DataFrame:
     """Correlation distance ``sqrt(0.5 * (1 - rho))``, clipped to be valid.

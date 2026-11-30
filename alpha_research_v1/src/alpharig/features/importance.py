@@ -33,70 +33,14 @@ def r2_score_numpy(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     return 1.0 - residual / total
 
 
-def _as_frame(frame: pd.DataFrame | np.ndarray, columns: Sequence[str] | None) -> pd.DataFrame:
+def _as_frame(frame: pd.DataFrame | np.ndarray) -> pd.DataFrame:
+    """Coerce an array or frame into a float feature frame."""
     if isinstance(frame, pd.DataFrame):
         return frame.astype(float)
     array = np.asarray(frame, dtype=float)
     if array.ndim == 1:
         array = array.reshape(-1, 1)
-    names = list(columns) if columns is not None else [f"x{i}" for i in range(array.shape[1])]
-    return pd.DataFrame(array, columns=names)
-
-
-def permutation_importance(
-    predict: Callable[[pd.DataFrame], np.ndarray],
-    X: pd.DataFrame | np.ndarray,
-    y: Sequence[float] | np.ndarray,
-    features: Sequence[str] | None = None,
-    n_repeats: int = 5,
-    metric: Metric = r2_score_numpy,
-    seed: int = 0,
-) -> pd.Series:
-    """Solo permutation importance for each feature.
-
-    Parameters
-    ----------
-    predict:
-        Callable taking a feature frame and returning predictions.
-    X:
-        Feature matrix.
-    y:
-        Target vector.
-    features:
-        Subset of columns to score; defaults to all.
-    n_repeats:
-        Shuffles per feature.
-    metric:
-        Higher-is-better score, R-squared by default.
-    seed:
-        Seed for the shuffle order.
-
-    Returns
-    -------
-    pd.Series
-        Mean score drop per feature, sorted descending.
-    """
-    frame = _as_frame(X, features)
-    target = np.asarray(y, dtype=float)
-    columns = list(features) if features is not None else list(frame.columns)
-    missing = [name for name in columns if name not in frame.columns]
-    if missing:
-        raise KeyError(f"features not present in X: {missing}")
-    if n_repeats < 1:
-        raise ValueError("n_repeats must be at least 1")
-
-    baseline = metric(target, np.asarray(predict(frame), dtype=float))
-    rng = np.random.default_rng(seed)
-    drops: dict[str, float] = {}
-    for column in columns:
-        values = []
-        for _ in range(n_repeats):
-            shuffled = frame.copy()
-            shuffled[column] = rng.permutation(shuffled[column].to_numpy())
-            score = metric(target, np.asarray(predict(shuffled), dtype=float))
-            values.append(baseline - score)
-        drops[column] = float(np.mean(values))
-    return pd.Series(drops, name="importance").sort_values(ascending=False)
+    return pd.DataFrame(array, columns=[f"x{i}" for i in range(array.shape[1])])
 
 
 @dataclass(frozen=True)
@@ -199,7 +143,7 @@ def cluster_permutation_importance(
     ValueError
         If a cluster is empty or duplicates a column across clusters.
     """
-    frame = _as_frame(X, None)
+    frame = _as_frame(X)
     target = np.asarray(y, dtype=float)
     if n_repeats < 1:
         raise ValueError("n_repeats must be at least 1")

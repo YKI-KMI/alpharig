@@ -28,8 +28,8 @@ The executable version of this plan is `src/alpharig/stages.py`; run
 | 0 | ground-rules | done | Shared n_eff / overlap utilities and conventions in place |
 | 1 | data-layer | done | PIT join, deletion property, rho/IC recovery, adapter warnings |
 | 2 | features | done | EWMA identities, interaction arithmetic, cluster importance, 780-pair refusal |
-| 3 | labels | pending | Rank/binary examples, overlap n_eff, horizon recovery |
-| 4 | validation-audit | pending | Exact purge/embargo arithmetic, canary and fit-before-split detection |
+| 3 | labels | done | Rank/binary examples, overlap n_eff, horizon recovery |
+| 4 | validation-audit | done | Exact purge/embargo arithmetic, 20% loss, canary and fit-before-split detection |
 | 5 | models-ledger | pending | Multiplicity, best-of-N deflation, keep-linear vs promote-interaction |
 | 6 | blending-regimes | pending | Blend IC/breadth, causal regimes, hard-switch refusal |
 | 7 | portfolio-costs | pending | Sizing, band arithmetic, capacity break-even/peak |
@@ -162,19 +162,29 @@ fold.
 - Standing diagnostics: random-row CV vs date-grouped CV gap; shuffled-label
   null (≈0); embargo 0 vs H; naive vs n_eff-corrected t.
 - `alpharig audit`: canary next-period-return feature; fit-inside-fold
-  assertions for every transformer; stage-graph ordering; universe PIT check;
-  "too good" plausibility bounds.
+  assertions for every transformer; stage-graph ordering; universe PIT check
+  (`PointInTimeUniverse.truncated`); "too good" plausibility bounds.
 - Cross-sectional null SE `1/sqrt(T)`.
 
 **Acceptance tests.**
-- 10-day label, test days 200–230: day 195 purged; embargo blocks 231–240;
-  first allowed train row 241.
-- 500 days, H=10, embargo 10, 5 folds → 100 days lost (20%).
-- Feature lookback 60 at day 205 reaches 146–205, 6 days inside the fold;
-  purged when `feature_lookback=60`.
-- N=2000, T=60, rho=0.3 → n_eff 200; null IC SE 0.129; ratio ≈44.7.
-- Best of 150 noise features at T=60 → max null IC ≈0.41.
-- Canary detected; scaler-before-split inflated and flagged.
+- 10-day label, test days 200–230: days 190–199 purged (day 195's label
+  window reaches 205), day 189 trains, embargo blocks 231–240, first allowed
+  train row after the embargo is 241.
+- 500 days, H=10, embargo 10, 5 folds → 20 days lost per fold, 100 in total
+  (20%), and test + train + lost = 500 in every fold.
+- Feature lookback 60 at day 205 covers 146–205, 6 days inside the block;
+  with `feature_lookback=60` the first train row after the embargo is 290
+  (250 and 289 are lookback-blocked), against 241 with lookback 10.
+- N=2000, T=60, rho=0.3 → n_eff 200 (the `T/rho` cap binds); null IC SE
+  0.129 = `1/sqrt(T)`, the breadth-collapsed convention a two-name
+  cross-section realises exactly (per-date IC is ±1); row-counted SE 0.00289,
+  so a row split inflates t by 44.7 = `sqrt(2000)`.
+- Best of 150 noise features at T=60 → ceiling `sqrt(2 ln 150)/sqrt(60)` =
+  0.409; the realised mean maximum over twelve searches is 0.365 (2.8 SE).
+  The formula is a ceiling, so the plausibility alarm errs towards silence.
+- Canary detected at IC 1.0000 over 259 dates; a scaler that fits before the
+  split is flagged for missing fold provenance and a forward-return feature
+  is rejected by the plausibility bound.
 
 **Gate.** All above green; audit runs on any saved result.
 
