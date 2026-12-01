@@ -14,8 +14,7 @@ verdict).
       `cross_sectional_score` (stateless per-date standardisation),
       `equal_weight_blend`, `family_weights`, `family_blend`.
 - [x] `selection/orthogonalise.py` — `sequential_orthogonalise` (per-date
-      Gram-Schmidt), `symmetric_orthogonalise` (leave-one-out),
-      `family_orthogonality`.
+      Gram-Schmidt), `symmetric_orthogonalise` (leave-one-out).
 - [x] `selection/regimes.py` — `threshold_regime`, `hysteresis`,
       `kmeans_regime` (trailing refit), `RegimeSummary`, `summarise_regime`,
       `SwitchingDecision`, `switching_decision`.
@@ -92,6 +91,21 @@ verdict).
   A centred moving average cannot produce a label at `t` from data up to `t`; it
   produces one only because the future is present. Both symptoms — a label that
   changes, and a label that cannot exist — mean the same thing.
+
+## Cut in the Stage 7 review
+
+- **`family_blend` had two unreachable branches.** The "unknown families" check
+  compared `families.values()` with itself, so its set difference was always
+  empty; the "empty family" check could not fire because `family_weights` takes
+  its keys from the same mapping the member loop fills. Both removed, along with
+  the `blend is None` accumulator and its `assert`, replaced by `sum(...)`.
+- **`family_orthogonality` was cut.** No caller, test or report used it, and it
+  rebuilt the family scores only to correlate them with each other. If
+  redundancy *between families* becomes a question, it belongs with a test that
+  states what the answer should be.
+- **`orthogonalise._complete_rows` was cut.** It was never called: both
+  orthogonalisers build their own stacked matrix so the date loop can report
+  which names were usable.
 
 ## Findings carried forward
 

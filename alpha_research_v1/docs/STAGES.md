@@ -32,7 +32,7 @@ The executable version of this plan is `src/alpharig/stages.py`; run
 | 4 | validation-audit | done | Exact purge/embargo arithmetic, 20% loss, canary and fit-before-split detection |
 | 5 | models-ledger | done | Multiplicity, best-of-N deflation, keep-linear vs promote-interaction, single holdout opening |
 | 6 | blending-regimes | done | Blend IC/breadth, causal regimes, hard-switch refusal |
-| 7 | portfolio-costs | pending | Sizing, band arithmetic, capacity break-even/peak |
+| 7 | portfolio-costs | done | Sizing, band arithmetic, capacity break-even/peak |
 | 8 | monitoring | pending | Decay half-life, alert crossing, refit cadence |
 | 9 | cli-reports | pending | Full report with audit verdict on line one |
 | 10 | autoresearch | pending | Budgeted loop that can say "no promotable alpha found" |
@@ -283,23 +283,47 @@ portfolio weight: wiring it into positions is Stage 7's.
 
 **Build.**
 - Mappers declared before the backtest and immutable after: rank, z-score,
-  capped z (clip c), optional vol scaling; compatibility with target type.
+  capped z (clip c), optional vol scaling; compatibility with the target type
+  delegated to `TargetSpec.check_mapper`.
 - No-trade band: trade only if `|p_target - p_held| > kappa*c`; default trade
-  to band edge, option to trade fully. Per-instrument band from the cost model.
-- Turnover penalty in training, tuned on net-of-cost walk-forward.
-- Cost model: spread, commission, square-root impact.
+  to the band edge, option to trade fully. The per-instrument band comes from
+  the cost model: `c / a` for a quadratic holding cost `0.5*a*gap**2`.
+- Turnover penalty inside the fit (`fused_ridge`, a pull towards the previous
+  coefficients), tuned on net-of-cost walk-forward with every candidate shown.
+- Cost model: half-spread, commission, square-root impact.
 - Capacity: `alpha - c*Q**gamma`; break-even `(alpha/c)**(1/gamma)`;
   profit-max `(alpha/(c*(1+gamma)))**(1/gamma)`; 7.5% ADV position limit;
   report by liquidity bucket.
 
+**Conventions.** Turnover is one-way, `0.5*sum(|dw|)`, as in Stage 5; cost is
+charged on *traded* notional at `0.5*spread + commission + k*sqrt(participation)`,
+so a switch pays twice and the figure is more conservative than Stage 5's. The
+backtest takes one book-wide participation (impact is per name and belongs to
+the capacity report); that assumption is stated rather than hidden.
+
 **Acceptance tests.**
-- Scores 2.1, 0.3, -0.2 → raw top/middle 7; capped at 1.5 → 5.
-- score 1.5, vol 0.30, capital 1 crore → 10,00,000.
-- n=10 max z ≈2.85 and the cap handles it.
-- Path 100,103,98,101,96,99, band 4, start 100 → zero trades; without band
-  five; steady drift eventually trades.
-- Holding 0.5*a*g², a=0.02, trade cost 0.40/share, gap 60 → band-edge size 40.
-- alpha 0.5%, c=0.05, gamma=1.5 → break-even ≈4.64, peak ≈2.52.
+- Scores 2.1, 0.3, -0.2 → top-to-middle weight ratio 7.0; clipped at 1.5 → 5.0,
+  with middle-to-bottom unchanged at -1.5.
+- score 1.5, vol 0.30, capital 1 crore → 10,00,000 (10% of capital, 3% of vol).
+- n = 10 → maximum single-name z 2.8458; uncapped that name is 100% of a
+  gross-2 book, capped at 1.5 it is 69.03%.
+- Path 100,103,98,101,96,99, band 4, start 100 → zero trades; band 0 → five; a
+  drift of 4 a date trades at the band edge thereafter.
+- Holding `0.5*a*g**2`, a = 0.02, cost 0.40/unit, gap 60 → band 20, size 40;
+  saving 16 against 12 for trading the whole gap.
+- alpha 0.5%, c = 0.05, gamma = 1.5 → break-even 4.6416, peak 2.5198. (The two
+  values follow from `alpha/c = 10`; the criterion's pair is read as 50 bp of
+  alpha against a 5 bp cost coefficient, and the stage document says so.)
+- Capacity profit is zero at break-even, positive and unimodal at the peak,
+  negative at twice break-even; 7.5% of ADV caps a 2 crore position in a
+  10 crore ADV name to 75 lakh, and the illiquid bucket reports 13.3x its limit.
+- Square-root impact: 5.0 bp linear, 13.0 bp at 4% participation, 45.0 bp at
+  100%; four times the size is twice the impact.
+- Turnover penalty: the fit moves monotonically towards its anchor and returns
+  it under an infinite penalty; the tuner picks the best net row of its own
+  table, and at 150 bp prefers a quiet book earning nothing (-3.75 bp) to a
+  flipping book earning 200 bp a day (-396.25 bp).
+- The opening book is charged; a band cuts the cost of an oscillating book.
 
 **Gate.** All above green.
 

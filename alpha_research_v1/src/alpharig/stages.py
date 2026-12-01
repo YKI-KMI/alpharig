@@ -88,7 +88,7 @@ STAGES: tuple[Stage, ...] = (
         title="Positions, costs, capacity",
         goal="Immutable score-to-position mappers, no-trade bands, turnover penalty, cost model, capacity estimator.",
         gate="Sizing ratios, vol-scaled weight, z-cap, band trade arithmetic, capacity break-even and peak.",
-        status="pending",
+        status="done",
     ),
     Stage(
         number=8,

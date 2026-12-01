@@ -5,10 +5,12 @@
 alpharig is a research framework whose first job is not to find alpha. Its
 first job is to make it hard to fool ourselves. Point-in-time data, purged
 date-grouped validation, fold-only preprocessing, an append-only trial ledger,
-a single-use holdout and a leakage audit are designed into the plumbing rather than bolted on at the end. Stages 0–6 exist today: the validation
+a single-use holdout and a leakage audit are designed into the plumbing rather than bolted on at the end. Stages 0–7 exist today: the validation
 harness, the audit that tries to make each result fail, the model gate that has
-to be beaten by more than noise, and the blending and regime machinery that
-stops one idea from being counted three times or dated with the future.
+to be beaten by more than noise, the blending and regime machinery that stops
+one idea from being counted three times or dated with the future, and the
+position, cost and capacity layer that only reports a P&L once it has paid to
+trade.
 
 > **Research only.** Nothing in this repository is investment advice. Outputs
 > must not be used to place orders or manage capital without independent
@@ -28,7 +30,7 @@ and run `alpharig stages --verbose`.
 | 4 | Validation harness and leakage audit | done |
 | 5 | Models, baseline gate, trial ledger | done |
 | 6 | Blending, orthogonalisation, regimes | done |
-| 7 | Positions, costs, capacity | pending |
+| 7 | Positions, costs, capacity | done |
 | 8 | Live monitoring, decay, refit | pending |
 | 9 | CLI and reports | pending |
 | 10 | Automation loop | pending |
@@ -240,6 +242,45 @@ print(summary.describe())                 # flips, duration, episodes, cost
 print(switching_decision(summary).mode)   # "hard" or "soft"
 ```
 
+## What Stage 7 provides
+
+- **Declared mappers** (`alpharig.portfolio.ScoreMapper`). Rank, z-score,
+  capped z and volatility scaling, frozen at construction and checked against
+  the target that fed the model: a direction-only target cannot drive a
+  magnitude mapper. The cap compresses concentration — one extreme name in a
+  ten-name book reaches a z of 2.85 and takes the whole two-times-gross book,
+  and 69% of it at a 1.5 cap — while leaving the middle of the cross-section
+  alone (top-to-middle 7.0 raw, 5.0 capped).
+- **Volatility-budget sizing** (`vol_scaled_position`). A 1.5 score on a 30%
+  volatility name takes 10% of a 1 crore book and contributes 3% of annual
+  volatility.
+- **No-trade bands** (`alpharig.portfolio.bands`). The band is derived, not
+  tuned: with a quadratic holding cost `0.5*a*gap**2` and a linear cost `c` per
+  unit, trading stops at `gap = c/a`. Gap 60 with `a = 0.02` and `c = 0.40`
+  gives a band of 20 and a trade of 40, saving 16 against 12 for closing the
+  whole gap. A path that stays inside the band trades zero times.
+- **A cost model with impact** (`CostModel`). Half-spread, commission and
+  `k*sqrt(participation)`: 5 bp linear, 13 bp at 4% of ADV, 45 bp at 100%.
+- **Capacity** (`alpharig.portfolio.capacity`). `alpha - c*Q**gamma` with
+  break-even `(alpha/c)**(1/gamma)` and peak `(alpha/(c*(1+gamma)))**(1/gamma)`:
+  at `alpha/c = 10` and `gamma = 1.5`, 4.64 and 2.52. Plus the 7.5% ADV limit
+  and a liquidity-bucket report, because capacity is set by the illiquid names.
+- **A turnover penalty inside the fit** (`fused_ridge`), pulled towards the
+  previous coefficients and tuned on net-of-cost walk-forward
+  (`tune_turnover_penalty`), with every candidate in the returned table.
+- **Net-of-cost P&L** (`backtest`). Gross, cost and net reported separately,
+  turnover measured on the book actually held after any band, and the opening
+  book charged.
+
+```python
+from alpharig.portfolio import CostModel, ScoreMapper, backtest
+
+mapper = ScoreMapper(kind="zscore", clip=1.5, gross=2.0)
+weights = mapper.apply(scores)                 # declared before the P&L is seen
+result = backtest(weights, forward, CostModel(spread_bps=6, commission_bps=2))
+print(result.describe())                       # gross, cost, net, turnover
+```
+
 ## Repository layout
 
 ```
@@ -258,12 +299,13 @@ alpharig/
     validation/            # purged walk-forward, diagnostics, leakage audit
     models/                # ridge/GBM, promotion gate, trial ledger, holdout
     selection/             # blending, orthogonalisation, causal regimes
+    portfolio/             # mappers, no-trade bands, costs, capacity
     stages.py              # executable stage registry
     cli.py
   tests/
 ```
 
-Later stages add `portfolio/` (Stage 7) and `monitor/` (Stage 8).
+Later stages add `monitor/` (Stage 8).
 
 ## Data-source limits (free sources)
 

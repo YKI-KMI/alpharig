@@ -297,10 +297,8 @@ def test_turnover_penalty_is_tuned_on_net_of_cost():
     assert costly.net_bps == pytest.approx(float(costly.table["net_bps"].max()))
 
     with pytest.raises(ValueError):
-        tune_turnover_penalty(
-            fit_positions, folds, forward, CostModel(), ()
-        )
-        with pytest.raises(ValueError):
+        tune_turnover_penalty(fit_positions, folds, forward, CostModel(), ())
+    with pytest.raises(ValueError):
         tune_turnover_penalty(fit_positions, folds, forward, CostModel(), (-1.0,))
 
 
