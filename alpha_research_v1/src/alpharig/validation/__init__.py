@@ -15,7 +15,6 @@ from alpharig.validation.audit import (
 )
 from alpharig.validation.diagnostics import (
     Significance,
-    date_grouped_split,
     expected_max_ic,
     label_overlap,
     null_ic_se,
@@ -27,7 +26,6 @@ from alpharig.validation.diagnostics import (
 from alpharig.validation.purged import (
     PurgedFold,
     PurgedWalkForward,
-    label_end_index,
     lookback_window,
     purge_fold,
     shared_days,
@@ -41,9 +39,7 @@ __all__ = [
     "PurgedFold",
     "PurgedWalkForward",
     "Significance",
-    "date_grouped_split",
     "expected_max_ic",
-    "label_end_index",
     "label_overlap",
     "lookback_window",
     "null_ic_se",

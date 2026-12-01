@@ -30,8 +30,8 @@ The executable version of this plan is `src/alpharig/stages.py`; run
 | 2 | features | done | EWMA identities, interaction arithmetic, cluster importance, 780-pair refusal |
 | 3 | labels | done | Rank/binary examples, overlap n_eff, horizon recovery |
 | 4 | validation-audit | done | Exact purge/embargo arithmetic, 20% loss, canary and fit-before-split detection |
-| 5 | models-ledger | pending | Multiplicity, best-of-N deflation, keep-linear vs promote-interaction |
-| 6 | blending-regimes | pending | Blend IC/breadth, causal regimes, hard-switch refusal |
+| 5 | models-ledger | done | Multiplicity, best-of-N deflation, keep-linear vs promote-interaction, single holdout opening |
+| 6 | blending-regimes | done | Blend IC/breadth, causal regimes, hard-switch refusal |
 | 7 | portfolio-costs | pending | Sizing, band arithmetic, capacity break-even/peak |
 | 8 | monitoring | pending | Decay half-life, alert crossing, refit cadence |
 | 9 | cli-reports | pending | Full report with audit verdict on line one |
@@ -202,22 +202,35 @@ fold.
 - Promotion gate: beat ridge by more than the IC-difference standard error
   computed on effective samples **and** win a majority of sub-periods;
   otherwise "keep linear".
-- Pooled default with group features (sector, size, liquidity); grouped and
-  per-asset modes print per-model n_eff and warn when small.
-- Append-only trial ledger (JSONL/DuckDB): config hash, split ids, scores.
+- Append-only trial ledger (JSONL): config hash, split ids, scores, chained
+  hashes so a record cannot be edited or removed, and a budget declared before
+  the search that stops it when exhausted.
 - Deflated reporting: `sigma*sqrt(2 ln N)`. Fixed search budget declared
   before the search; stop when exhausted.
 - Holdout locked and excluded from loaders unless `--open-holdout` is passed
   once; record hash and timestamp.
 
-**Acceptance tests.**
-- 20 null configs at 5% → family-wise false positive ≈0.64.
-- sigma=0.15: N=10 → +0.32, N=200 → +0.49.
-- Linear-only synthetic → keep linear; sign-flip interaction → promote GBM or
-  interaction-augmented linear.
-- Holdout opens once; second attempt raises.
+**Deferred.** Grouped and per-asset fitting modes. Both change the fitting
+unit rather than the gate: a per-asset model has no cross-section, so its
+natural metric is a time-series IC (Stage 8's monitoring), and grouped pooling
+belongs with the blend and orthogonalisation work in Stage 6. The pooled mode
+with group *features* (sector, size, liquidity) is supported today, since it is
+the same design.
 
-**Gate.** All above green; ledger rejects edits.
+**Acceptance tests.**
+- 20 null configs at 5% → family-wise false positive 0.6415 (≈0.64).
+- sigma=0.15: N=10 → band 0.3219 (+0.32), N=200 → 0.4883 (+0.49); a 0.60 score
+  deflates to 0.2781 at 10 trials and 0.1117 at 200, and a 0.40 score goes
+  negative at 200.
+- Linear-only synthetic → keep linear (ridge IC 0.2265 vs GBM 0.2195, delta
+  −0.0070 = −0.64 SE, 1/4 sub-periods).
+- Sign-flip interaction → promote the GBM (ridge −0.0433, GBM +0.2042, delta
+  +0.2474 = +3.25 SE on n_eff 80, 3/4 sub-periods).
+- A gain that clears the magnitude bar but wins one of four sub-periods stays
+  linear, and so does a gain of half a standard error.
+- Holdout opens once; second attempt raises; the record names the hash.
+
+**Gate.** All above green; ledger rejects edits and stops at budget.
 
 ---
 
@@ -226,24 +239,39 @@ fold.
 **Goal.** Combine signals without double-counting; label regimes causally.
 
 **Build.**
-- Blenders: equal weight (mandatory), ridge, GBM.
-- Pre-blend per-date sequential/symmetric orthogonalisation; hierarchical
-  blend by signal family. Effective breadth
+- Blenders: equal weight (mandatory), hierarchical by signal family.
+- Pre-blend per-date sequential/symmetric orthogonalisation. Effective breadth
   `IC_blend = IC*sqrt(n/(1+(n-1)rho))`.
-- Regimes: threshold, k-means, HMM; filtered probabilities only, hysteresis.
+- Regimes: threshold, k-means (trailing refit, states ordered by level) and a
+  two-state Gaussian HMM; filtered probabilities only, then hysteresis.
 - Report flip rate, expected duration `1/(1-p)`, implied switching cost;
   count independent episodes and refuse hard switching below the configured
   minimum (default 8), falling back to soft conditioning.
+- `Audit.regime_causality`: rebuild every sampled label from truncated data.
+
+**Deferred.** Ridge and GBM blenders. A blender is a combination rule with its
+own fold comparison, which is the Stage 5 promotion gate again; equal weight
+and the family hierarchy cover the acceptance criteria, and a learned blender
+would have to clear that gate before it displaced them. Soft conditioning
+(the fallback when hard switching is refused) produces a probability, not a
+portfolio weight: wiring it into positions is Stage 7's.
 
 **Acceptance tests.**
-- 8 signals, IC 0.025, rho 0.05 → blend IC ≈0.061, ≈5.93 effective signals;
-  rho 0.2 → ≈0.046.
-- Three redundant momentum clones → orthogonalised blend gives the family no
-  more than its independent share vs naive ridge.
-- Median-hovering series → threshold flips ≈half of days; HMM stay 0.98 →
-  ≈2% flips, 50-day duration.
-- 3 crisis episodes with minimum 8 → hard-switch refusal.
-- Centred-window regime labels rejected by audit.
+- 8 signals, IC 0.025, rho 0.05 → blend IC 0.0609, 5.9259 effective signals;
+  rho 0.2 → 0.0456 and 3.3333; rho 0 → 0.0707 = `0.025*sqrt(8)`.
+- Three clones of one factor with two independent signals: each clone is worth
+  1/6 of the blend rather than 1/5, and the family blend's IC is 0.9309 against
+  the naive blend's 0.8519.
+- Sequential orthogonalisation leaves the first clone at full variance (1.0011)
+  and cuts the copies to 0.0576 and 0.0467; the symmetric version cuts all
+  three to 0.0428–0.0547, i.e. down to their idiosyncratic parts.
+- Median-hovering series → threshold flips 50.7% of days (2.0-day duration,
+  1276 bp/yr of switching cost); HMM with a 0.98 stay probability → 2.0% flips
+  and a 50.0-day duration.
+- 3 crisis episodes with minimum 8 → hard-switch refusal; 10 episodes allows
+  the switch.
+- Centred-window regime labels rejected by the audit, as is any rule that
+  cannot label a date without data from the future.
 
 **Gate.** All above green.
 

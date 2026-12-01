@@ -15,9 +15,7 @@ from alpharig.validation import (
     STAGE_ORDER,
     Audit,
     PurgedWalkForward,
-    date_grouped_split,
     expected_max_ic,
-    label_end_index,
     label_overlap,
     lookback_window,
     null_ic_se,
@@ -94,9 +92,7 @@ def test_feature_lookback_purges_rows_that_reach_into_the_fold():
     assert DATES[250] in short_lookback.train_dates
 
 
-def test_label_end_and_split_validation():
-    assert list(label_end_index(5, 2)) == [2, 3, 4, -1, -1]
-
+def test_split_validation():
     with pytest.raises(ValueError):
         purge_fold(DATES, DATES[200:231], horizon=0)
     with pytest.raises(ValueError):
@@ -211,10 +207,6 @@ def test_random_row_splits_share_label_windows_and_purged_ones_do_not():
     purged_overlap = label_overlap(DATES, fold.train_dates, fold.test_dates, horizon=10)
     assert purged_overlap["max_shared_days"] == 0.0
     assert purged_overlap["share"] == 0.0
-
-    grouped_train, grouped_test = date_grouped_split(DATES, 0.2)
-    assert len(grouped_test) == 100
-    assert grouped_train[-1] < grouped_test[0]
 
 
 # ----------------------------------------------------------------------

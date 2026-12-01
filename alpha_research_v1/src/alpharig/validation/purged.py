@@ -44,31 +44,6 @@ def _as_calendar(dates: object) -> pd.DatetimeIndex:
     return index.sort_values()
 
 
-def label_end_index(n_dates: int, horizon: int) -> np.ndarray:
-    """Position of each row's last label date.
-
-    A row at position ``p`` is labelled over ``p+1 .. p+horizon``, so its label
-    ends at ``p + horizon``. Rows whose window runs past the panel carry ``-1``.
-
-    Parameters
-    ----------
-    n_dates:
-        Number of rows in the panel.
-    horizon:
-        Holding window in periods.
-
-    Returns
-    -------
-    np.ndarray
-        Integer array of length ``n_dates``.
-    """
-    if int(horizon) < 1:
-        raise ValueError("horizon must be at least one period")
-    positions = np.arange(int(n_dates)) + int(horizon)
-    positions[positions >= int(n_dates)] = -1
-    return positions
-
-
 @dataclass(frozen=True)
 class PurgedFold:
     """One whole-date test block and the training dates that survive purging.
@@ -305,10 +280,6 @@ class PurgedWalkForward:
 
     def __iter__(self) -> Iterator[PurgedFold]:
         return iter(self.folds)
-
-    def guards(self) -> tuple[FoldGuard, ...]:
-        """One :class:`FoldGuard` per fold, in order."""
-        return tuple(fold.guard for fold in self.folds)
 
     def summary(self) -> pd.DataFrame:
         """Per-fold counts, including the share of the calendar each fold loses."""

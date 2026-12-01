@@ -72,7 +72,7 @@ STAGES: tuple[Stage, ...] = (
         title="Models, baseline gate, trial ledger",
         goal="Ridge baseline, regularised GBM, promotion gate with noise band, append-only trial ledger, deflated scores, locked holdout.",
         gate="Null multiplicity, best-of-N inflation, keep-linear vs promote-interaction, single holdout opening.",
-        status="pending",
+        status="done",
     ),
     Stage(
         number=6,
@@ -80,7 +80,7 @@ STAGES: tuple[Stage, ...] = (
         title="Blending, orthogonalisation, regimes",
         goal="Equal/ridge/GBM blenders, causal orthogonalisation, effective breadth, causal regime labelers with hysteresis and hard-switch refusal.",
         gate="Blend IC/breadth arithmetic, redundant-clone test, flip-rate and duration tests, centred-window rejection.",
-        status="pending",
+        status="done",
     ),
     Stage(
         number=7,

@@ -5,10 +5,10 @@
 alpharig is a research framework whose first job is not to find alpha. Its
 first job is to make it hard to fool ourselves. Point-in-time data, purged
 date-grouped validation, fold-only preprocessing, an append-only trial ledger,
-a single-use holdout and a leakage audit are designed into the plumbing rather
-than bolted on at the end. Stages 0–4 exist today: the validation harness and
-the audit that tries to make each result fail are in place, so a number can now
-be reported with a verdict attached.
+a single-use holdout and a leakage audit are designed into the plumbing rather than bolted on at the end. Stages 0–6 exist today: the validation
+harness, the audit that tries to make each result fail, the model gate that has
+to be beaten by more than noise, and the blending and regime machinery that
+stops one idea from being counted three times or dated with the future.
 
 > **Research only.** Nothing in this repository is investment advice. Outputs
 > must not be used to place orders or manage capital without independent
@@ -26,8 +26,8 @@ and run `alpharig stages --verbose`.
 | 2 | Signal library and feature engine | done |
 | 3 | Labels and targets | done |
 | 4 | Validation harness and leakage audit | done |
-| 5 | Models, baseline gate, trial ledger | pending |
-| 6 | Blending, orthogonalisation, regimes | pending |
+| 5 | Models, baseline gate, trial ledger | done |
+| 6 | Blending, orthogonalisation, regimes | done |
 | 7 | Positions, costs, capacity | pending |
 | 8 | Live monitoring, decay, refit | pending |
 | 9 | CLI and reports | pending |
@@ -169,6 +169,77 @@ dates only: 5 folds over 500 days with a 10-day label and 10-day embargo lose
 alpharig audit --stocks 80 --periods 260 --seed 11
 ```
 
+## What Stage 5 provides
+
+- **A fold-safe baseline and candidate** (`alpharig.models.estimators`).
+  `RidgeBaseline` sets the bar; `GbmModel` is shallow (depth 3, 7 leaves),
+  heavily regularised and subsampled so that it cannot buy an edge with
+  variance. Both refuse a design that reaches outside the fold's training
+  dates, and both record the fold they were fitted in.
+- **Honest metrics** (`alpharig.models.metrics`). Rank IC with an
+  overlap-corrected t-statistic on `n_eff = n_dates / horizon`, IC IR,
+  top-minus-bottom spread, turnover and net-of-cost Sharpe, per fold and pooled.
+- **A promotion gate** (`alpharig.models.gate`). A candidate replaces the
+  baseline only if the *paired* IC difference clears one standard error on
+  effective samples **and** it wins a majority of sub-periods. The verdict names
+  which test failed: "keep ridge" is the normal answer.
+- **An append-only trial ledger** (`alpharig.models.ledger`). JSONL records
+  chained by hash, so an edited score or a removed trial is detected when the
+  ledger is opened; repeated trial ids are refused and a declared budget stops
+  the search. Deflation is `sigma * sqrt(2 ln N)`: 0.32 at ten trials and 0.49
+  at two hundred for `sigma = 0.15`.
+- **A single-use holdout** (`alpharig.models.holdout`). The dates are hashed
+  when the lock is created, nothing can read them before `open()`, and the
+  opening record (hash, size, timestamp, reason) makes a second look
+  impossible.
+
+```python
+from alpharig.models import TrialLedger, promotion_gate
+
+ledger = TrialLedger("runs/trials.jsonl", budget=20)
+decision = promotion_gate(ridge.ic, gbm.ic, horizon=5)
+ledger.record("gbm-depth3", config, split_ids=fold_ids, scores={"mean_ic": gbm.mean_ic})
+print(decision.describe())
+```
+
+## What Stage 6 provides
+
+- **Effective breadth** (`alpharig.selection.blend`).
+  `IC_blend = IC * sqrt(n / (1 + (n-1) rho))`: eight signals of IC 0.025 at
+  `rho = 0.05` are worth 5.93 independent ones and 0.0609; at `rho = 0.2`,
+  3.33 and 0.0456.
+- **Equal weight and family blends** (`equal_weight_blend`, `family_blend`).
+  Equal weight inside a family, equal weight across families, so three clones
+  of one idea are worth one sixth of the blend rather than three fifths
+  (family IC 0.9309 against 0.8519 for the naive blend).
+- **Per-date orthogonalisation** (`selection.orthogonalise`). Sequential
+  Gram-Schmidt for marginal information given the earlier signals, and
+  symmetric leave-one-out for how much of each signal is new. Both act across
+  names on a date; orthogonalising across time would destroy the
+  cross-section.
+- **Causal regimes** (`selection.regimes`, `selection.hmm`). Threshold rules,
+  a trailing-window k-means, and a two-state Gaussian HMM whose probability is
+  filtered — parameters fitted on the training window, forward pass only.
+  Hysteresis turns a hovering probability into a state: a raw threshold flips
+  50.7% of days, the same rule behind 0.6/0.4 hysteresis does not, and an HMM
+  with a 0.98 stay probability flips 2.0% of days with a 50-day duration.
+- **Episode accounting and hard-switch refusal** (`summarise_regime`,
+  `switching_decision`). Flip rate, expected duration, implied switching cost
+  and independent episodes; below eight episodes the regime may condition
+  softly but may not switch.
+- **A causality audit** (`Audit.regime_causality`). Every sampled label is
+  rebuilt from data truncated at its own date. A centred window fails; so does
+  any rule that cannot label a date without the future.
+
+```python
+from alpharig.selection import family_blend, switching_decision, summarise_regime
+
+blend = family_blend(signals, families)
+summary = summarise_regime(labels)
+print(summary.describe())                 # flips, duration, episodes, cost
+print(switching_decision(summary).mode)   # "hard" or "soft"
+```
+
 ## Repository layout
 
 ```
@@ -185,12 +256,14 @@ alpharig/
     features/              # signals, transforms, interactions, redundancy
     labels/                # targets, label windows, overlap, horizon scan
     validation/            # purged walk-forward, diagnostics, leakage audit
+    models/                # ridge/GBM, promotion gate, trial ledger, holdout
+    selection/             # blending, orthogonalisation, causal regimes
     stages.py              # executable stage registry
     cli.py
   tests/
 ```
 
-Later stages add `models/`, `selection/`, `portfolio/` and `monitor/`.
+Later stages add `portfolio/` (Stage 7) and `monitor/` (Stage 8).
 
 ## Data-source limits (free sources)
 
@@ -222,6 +295,8 @@ answer is known. It is a test oracle, not evidence about real markets.
   fundamental row; per-field lags.
 - Preprocessing is fitted inside training folds only.
 - Validation is date-grouped, purged, embargoed and walk-forward.
+- ML replaces the linear baseline only when the paired IC difference clears its
+  own noise band and wins a majority of sub-periods.
 - Every evaluated configuration is logged; reported scores are deflated for
   the number of trials.
 - The holdout opens once, with a recorded hash and timestamp.

@@ -193,25 +193,6 @@ def random_row_split(
     return index[~mask], index[mask]
 
 
-def date_grouped_split(
-    dates: object,
-    test_fraction: float = 0.2,
-) -> tuple[pd.DatetimeIndex, pd.DatetimeIndex]:
-    """Split on dates: the last ``test_fraction`` of the calendar is held out.
-
-    Raises
-    ------
-    ValueError
-        If ``test_fraction`` is not strictly between zero and one.
-    """
-    if not 0.0 < float(test_fraction) < 1.0:
-        raise ValueError("test_fraction must be in (0, 1)")
-    index = pd.DatetimeIndex(pd.to_datetime(list(dates))).sort_values()  # type: ignore[arg-type]
-    cut = int(round(len(index) * (1.0 - float(test_fraction))))
-    cut = min(max(cut, 1), len(index) - 1)
-    return index[:cut], index[cut:]
-
-
 def label_overlap(
     calendar: object,
     train_dates: object,

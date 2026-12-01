@@ -11,12 +11,12 @@ line one).
 
 ## Build checklist
 
-- [x] `validation/purged.py` — `label_end_index`, `purge_fold`, `PurgedFold`
+- [x] `validation/purged.py` — `purge_fold`, `PurgedFold`
       (with `.guard`, `.n_lost`, `.describe()`), `PurgedWalkForward`
-      (`.guards()`, `.summary()`), `lookback_window`, `shared_days`.
+      (`.summary()`), `lookback_window`, `shared_days`.
 - [x] `validation/diagnostics.py` — `significance`, `null_ic_se`,
       `expected_max_ic`, `row_vs_date_gap`, `random_row_split`,
-      `date_grouped_split`, `label_overlap`, `shuffled_label_null`.
+      `label_overlap`, `shuffled_label_null`.
 - [x] `validation/audit.py` — `STAGE_ORDER`, `Finding`, `AuditReport`
       (verdict `PASS`/`SUSPECT`/`FAIL`, verdict first in `lines()`), `Audit`
       with `stage_order`, `canary`, `plausibility`, `fit_inside_fold`,
@@ -31,7 +31,7 @@ line one).
 | Requirement | Test | Status |
 |---|---|---|
 | Day 195 purge, 231–240 embargo, first train row 241 | `test_validation.py::test_purge_and_embargo_around_a_ten_day_label` | passing |
-| Invalid splits (horizon 0, non-contiguous test, negative embargo, stride < test) raise | `test_validation.py::test_label_end_and_split_validation` | passing |
+| Invalid splits (horizon 0, non-contiguous test, negative embargo, stride < test) raise | `test_validation.py::test_split_validation` | passing |
 | 500 days, H=10, embargo 10, 5 folds → 100 days lost (20%) | `test_validation.py::test_five_folds_lose_twenty_percent_of_the_calendar` | passing |
 | Lookback 60 at day 205 covers 146–205 (6 days in the fold) | `test_validation.py::test_feature_lookback_purges_rows_that_reach_into_the_fold` | passing |
 | N=2000, T=60, rho=0.3 → n_eff 200, null SE 0.129, ratio 44.7 | `test_validation.py::test_null_sample_size_and_deflation_numbers` | passing |
@@ -69,6 +69,24 @@ line one).
 | Shuffled-label null (30 shuffles, 60×150) | mean −0.0025, sd 0.0104, range −0.027…+0.020 |
 | Canary IC | 1.0000 over 259 dates |
 | CLI audit on the synthetic panel | `PASS`, 5 checks, 45 out-of-sample dates, mean \|IC\| 0.1203 |
+
+## Cut in the Stage 5 review
+
+Three helpers were removed because nothing in the library, the CLI or a report
+consumed them:
+
+- `label_end_index(n, h)` — a parallel implementation of the arithmetic
+  `purge_fold` already performs inline (`p + H >= start`), returning a `-1`
+  sentinel no caller read. Its test assertion went with it; the purge is still
+  pinned by the 189/190/195 boundary values above.
+- `date_grouped_split` — a last-20%-of-the-calendar split, superseded by
+  `PurgedWalkForward`, whose folds the rest of the system uses.
+- `PurgedWalkForward.guards()` — an unused convenience over `fold.guard`.
+
+`lookback_window` and `shared_days` were kept: they are the only statement of
+the window geometry the Stage 4 acceptance criteria name (146–205 covers six
+days of the 200–230 fold), and `random_row_split` is kept because it generates
+the *wrong* split the row-versus-date contrast is measured against.
 
 ## Design decisions worth keeping
 

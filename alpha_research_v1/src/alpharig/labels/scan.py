@@ -58,7 +58,15 @@ def cross_sectional_ic(
         mask = a.notna() & b.notna()
         if int(mask.sum()) < int(min_names):
             continue
-        ic = a[mask].rank().corr(b[mask].rank())
+        ranked_signal = a[mask].rank()
+        ranked_target = b[mask].rank()
+        # A constant cross-section has no ranking to correlate. Numpy would
+        # divide by zero to say so, so the date is skipped explicitly: this is
+        # also what a degenerate prediction (e.g. an all-missing feature date,
+        # where every name receives the intercept) produces.
+        if ranked_signal.nunique() < 2 or ranked_target.nunique() < 2:
+            continue
+        ic = ranked_signal.corr(ranked_target)
         if pd.notna(ic):
             values[pd.Timestamp(date)] = float(ic)
     return pd.Series(values, name="ic", dtype=float).sort_index()

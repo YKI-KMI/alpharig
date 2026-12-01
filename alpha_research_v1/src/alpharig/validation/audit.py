@@ -23,7 +23,7 @@ line still learns the answer.
 from __future__ import annotations
 
 import copy
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -334,6 +334,78 @@ class Audit:
             else f"membership at {len(picks)} dates matches a build from data at each date"
         )
         return self.add(Finding("universe_pit", not mismatches, detail))
+
+    def regime_causality(
+        self,
+        builder: Callable[[pd.Series], pd.Series],
+        series: pd.Series,
+        sample: int = 5,
+    ) -> Finding:
+        """Rebuild a regime label from truncated data and require it to match.
+
+        A label at ``t`` claims to be computable from data up to ``t``. So build
+        it from ``series.loc[:t]`` and compare: a centred moving average, a
+        full-sample cluster fit or a smoothed HMM probability all change when
+        the future is removed, and none of them is a regime.
+
+        Parameters
+        ----------
+        builder:
+            Callable taking a series and returning regime labels indexed by
+            date. It must be the exact rule the run used.
+        series:
+            The state variable the rule was applied to.
+        sample:
+            Number of dates to check, drawn from the second half of the series
+            so a warm-up period cannot hide the answer.
+
+        Returns
+        -------
+        Finding
+            Passes when every rebuilt label equals the original.
+        """
+        values = pd.Series(series, dtype=float).sort_index()
+        if values.empty:
+            return self.add(Finding("regime_causality", False, "no series to check"))
+        full = pd.Series(builder(values), dtype=float).dropna()
+        if len(full) < 2:
+            return self.add(
+                Finding(
+                    "regime_causality",
+                    False,
+                    "the rule labelled fewer than two dates, so there is nothing to check",
+                )
+            )
+        index = pd.DatetimeIndex(pd.to_datetime(full.index))
+        start = len(index) // 2
+        positions = np.unique(
+            np.linspace(
+                start, len(index) - 1, min(int(sample), len(index) - start)
+            ).round().astype(int)
+        )
+        mismatches: list[str] = []
+        for position in positions:
+            date = index[int(position)]
+            rebuilt = pd.Series(builder(values.loc[:date]), dtype=float).dropna()
+            if date not in rebuilt.index:
+                # A rule that cannot label t from data up to t is not a regime
+                # label at t, whatever it produced with the whole sample.
+                mismatches.append(
+                    f"{date.date()}: the rule cannot label this date without data "
+                    "from the future"
+                )
+                continue
+            if float(rebuilt.loc[date]) != float(full.loc[date]):
+                mismatches.append(
+                    f"{date.date()}: label {float(full.loc[date]):g} with the future, "
+                    f"{float(rebuilt.loc[date]):g} without it"
+                )
+        detail = (
+            "; ".join(mismatches)
+            if mismatches
+            else f"labels at {len(positions)} dates are unchanged when the future is removed"
+        )
+        return self.add(Finding("regime_causality", not mismatches, detail))
 
     def report(self) -> AuditReport:
         """The accumulated findings and their verdict."""
