@@ -116,6 +116,18 @@ produces), Stage 9 (the report prints gross, cost and net separately).
   them, and they carried the only untested branch in the module; the tiers are
   now the declared `DEFAULT_BUCKETS` convention rather than a per-call choice.
 
+## Fixed in the Stage 9 review
+
+- **`backtest` multiplied by `capital`, then reported basis points.** Gross,
+  cost and net were each scaled by the book value and printed as `* 1e4`, so a
+  run with `capital=1e7` reported +917,447,222 bp per date against a 5 bp cost.
+  The Stage 7 tests could not see it because all of them used the default
+  `capital=1.0`, where the scaling cancels. Everything is now a fraction of the
+  book — what `BacktestResult` always claimed — and `capital`, unused once the
+  currency scaling went, is gone from the signature. Every asserted Stage 7
+  number is unchanged; the positive-capital check became an unindexed-book
+  refusal.
+
 ## Findings carried forward
 
 - **A turnover penalty cannot manufacture stability the model already has.** On

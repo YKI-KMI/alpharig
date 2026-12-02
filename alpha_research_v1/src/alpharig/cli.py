@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -21,7 +24,18 @@ from alpharig.features.transforms import (
     FeaturePipeline,
     Winsorizer,
 )
-from alpharig.labels import cross_sectional_ic, forward_returns
+from alpharig.labels import cross_sectional_ic, forward_returns, scan_horizons
+from alpharig.models import HoldoutError, LockedHoldout, config_hash
+from alpharig.monitor import monitor_ic, triage
+from alpharig.report import (
+    ExperimentConfig,
+    capacity_lines,
+    load_run,
+    report_lines,
+    run_directory,
+    run_experiment,
+    stored_ic,
+)
 from alpharig.stages import format_plan
 from alpharig.synth.generator import PanelSpec, SyntheticPanel, SyntheticPanelGenerator
 from alpharig.validation import Audit, PurgedWalkForward
@@ -31,6 +45,44 @@ app = typer.Typer(
     no_args_is_help=True,
     help="Leakage-proof automated cross-sectional equity alpha research.",
 )
+
+
+def _panel(
+    panel: Optional[Path], stocks: int, periods: int, seed: int
+) -> tuple[SyntheticPanel, str]:
+    """Load a saved panel or generate the single-sector lab panel.
+
+    The generated panel has one sector: a run report is about the pipeline, and
+    a sector factor would add one more explanation for every number in it.
+    Delistings are left at their default so the membership history is real and
+    the survivorship check has something to pass on.
+    """
+    if panel is not None:
+        return SyntheticPanel.read(panel), f"panel {panel}"
+    spec = PanelSpec(
+        n_stocks=stocks,
+        n_periods=periods,
+        seed=seed,
+        n_sectors=1,
+        sector_vol_share=0.0,
+        rho=0.05,
+        signal_ic=0.06,
+        signal_half_life=20.0,
+        signal_max_lag=40,
+        fat_tail_df=100.0,
+        restricted_fraction=0.0,
+        beta_dispersion=0.0,
+    )
+    return SyntheticPanelGenerator(spec).generate(), f"synthetic panel seed={seed}"
+
+
+def _returns(data: SyntheticPanel) -> pd.DataFrame:
+    """Wide returns panel of a synthetic panel."""
+    return (
+        data.returns.pivot(index="date", columns="ticker", values="ret")
+        .sort_index()
+        .astype(float)
+    )
 
 
 @app.command()
@@ -142,14 +194,34 @@ def synth(
 
 @app.command()
 def audit(
+    run: Optional[str] = typer.Argument(
+        None, help="Stored run id; omit to audit the harness itself."
+    ),
     panel: Optional[Path] = typer.Option(
         None, "--panel", "-p", help="Saved synthetic panel directory; generated if omitted."
     ),
     stocks: int = typer.Option(80, "--stocks", help="Names when generating a panel."),
     periods: int = typer.Option(260, "--periods", help="Periods when generating a panel."),
     seed: int = typer.Option(11, "--seed", help="Seed when generating a panel."),
+    root: Path = typer.Option(Path("runs"), "--root", help="Directory holding stored runs."),
 ) -> None:
-    """Run the leakage audit and print the verdict on the first line."""
+    """Run the leakage audit, or re-print a stored run's audit, verdict first."""
+    if run is not None:
+        try:
+            record = load_run(run, root)
+        except FileNotFoundError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=1) from exc
+        for line in record["audit"]["lines"]:
+            typer.echo(line)
+        counts = record["counts"]
+        typer.echo(
+            f"run {run}: {int(counts['n_scored_dates'])} out-of-sample dates, "
+            f"n_eff {float(counts['n_eff']):.1f}; record at "
+            f"{run_directory(run, root) / 'run.json'}"
+        )
+        typer.echo(RESEARCH_ONLY)
+        return
     if panel is not None:
         data = SyntheticPanel.read(panel)
         subject = str(panel)
@@ -212,6 +284,219 @@ def stages(
 ) -> None:
     """Print the stage plan and its current status."""
     typer.echo(format_plan(verbose=verbose))
+
+
+@app.command("scan-horizon")
+def scan_horizon(
+    panel: Optional[Path] = typer.Option(
+        None, "--panel", "-p", help="Saved synthetic panel directory; generated if omitted."
+    ),
+    stocks: int = typer.Option(80, "--stocks", help="Names when generating a panel."),
+    periods: int = typer.Option(320, "--periods", help="Periods when generating a panel."),
+    seed: int = typer.Option(11, "--seed", help="Seed when generating a panel."),
+) -> None:
+    """Scan holding horizons for momentum and report the peak."""
+    data, source = _panel(panel, stocks, periods, seed)
+    returns = _returns(data)
+    momentum = returns.rolling(20, min_periods=10).sum().shift(1)
+    try:
+        scan = scan_horizons(
+            momentum,
+            returns,
+            horizons=(1, 2, 5, 10, 20),
+            min_dates=40,
+            name="momentum",
+        )
+    except ValueError as exc:
+        typer.echo(f"horizon scan refused: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(RESEARCH_ONLY)
+    typer.echo(f"horizon scan on {source}")
+    typer.echo(scan.describe())
+    typer.echo(scan.as_frame().round(4).to_string(index=False))
+
+
+@app.command("run")
+def run_command(
+    out: Path = typer.Option(Path("runs"), "--out", "-o", help="Run directory."),
+    run_id: Optional[str] = typer.Option(None, "--run-id", help="Name for this run."),
+    config_file: Optional[Path] = typer.Option(
+        None, "--config", "-c", help="YAML ExperimentConfig; it wins over the flags."
+    ),
+    panel: Optional[Path] = typer.Option(
+        None, "--panel", "-p", help="Saved synthetic panel directory; generated if omitted."
+    ),
+    stocks: int = typer.Option(60, "--stocks", help="Names when generating a panel."),
+    periods: int = typer.Option(320, "--periods", help="Periods when generating a panel."),
+    seed: int = typer.Option(7, "--seed", help="Seed when generating a panel."),
+    horizon: int = typer.Option(5, "--horizon", help="Forward-return horizon."),
+    folds: int = typer.Option(4, "--folds", help="Purged test blocks."),
+    test_size: int = typer.Option(20, "--test-size", help="Dates per test block."),
+    cost_bps: float = typer.Option(5.0, "--cost-bps", help="One-way cost per unit traded."),
+    band: float = typer.Option(0.05, "--band", help="No-trade band in weight units."),
+    capital: float = typer.Option(1e7, "--capital", help="Book value behind the weights."),
+    trial_budget: int = typer.Option(20, "--trial-budget", help="Declared search budget."),
+) -> None:
+    """Run the whole chain and write a verdict-first report and run.json."""
+    try:
+        if config_file is not None:
+            config = ExperimentConfig.from_yaml(config_file)
+            # One seed drives the panel and the models; when a declaration is
+            # supplied it is the declaration's seed, not the flag's.
+            seed = config.seed
+        else:
+            config = ExperimentConfig(
+                horizon=horizon,
+                n_folds=folds,
+                test_size=test_size,
+                cost_bps=cost_bps,
+                band=band,
+                capital=capital,
+                trial_budget=trial_budget,
+                seed=seed,
+            )
+    except (OSError, ValueError) as exc:
+        typer.echo(f"invalid run configuration: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    identifier = run_id or (
+        f"run-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-"
+        f"{config_hash(asdict(config))[:6]}"
+    )
+    data, source = _panel(panel, stocks, periods, seed)
+    try:
+        record = run_experiment(
+            data, config, out / identifier, identifier, source=source
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        typer.echo(f"run failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    for line in report_lines(record):
+        typer.echo(line)
+
+
+@app.command()
+def promote(
+    run: str = typer.Argument(..., help="Run id."),
+    root: Path = typer.Option(Path("runs"), "--root", help="Directory holding stored runs."),
+) -> None:
+    """Print the promotion gate's verdict for a stored run."""
+    try:
+        record = load_run(run, root)
+    except FileNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    promotion = record["promotion"]
+    verdict = "PROMOTE" if promotion["promoted"] else "KEEP"
+    typer.echo(f"{verdict}: {promotion['reason']}")
+    typer.echo(
+        f"delta IC {float(promotion['delta_ic']):+.4f} against a "
+        f"{float(promotion['delta_se']):.4f} standard error on n_eff "
+        f"{float(record['counts']['n_eff']):.1f}; "
+        f"{int(promotion['subperiod_wins'])}/{int(promotion['subperiods'])} "
+        "sub-periods won"
+    )
+    typer.echo(f"selected: {record['selected']}; audit {record['audit']['verdict']}")
+    typer.echo(RESEARCH_ONLY)
+
+
+@app.command()
+def capacity(
+    run: str = typer.Argument(..., help="Run id."),
+    root: Path = typer.Option(Path("runs"), "--root", help="Directory holding stored runs."),
+) -> None:
+    """Print the capacity section of a stored run."""
+    try:
+        record = load_run(run, root)
+    except FileNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    for line in capacity_lines(record["capacity"]):
+        typer.echo(line)
+    typer.echo(
+        f"book: gross exposure {float(record['portfolio']['gross_exposure']):.2f}x "
+        f"on {float(record['portfolio']['capital']):.2e} of capital"
+    )
+    typer.echo(RESEARCH_ONLY)
+
+
+@app.command()
+def monitor(
+    run: str = typer.Argument(..., help="Run id."),
+    root: Path = typer.Option(Path("runs"), "--root", help="Directory holding stored runs."),
+    model: Optional[str] = typer.Option(
+        None, "--model", help="Model name; defaults to the run's selected model."
+    ),
+    window: int = typer.Option(126, "--window", help="Maximum rolling window in dates."),
+) -> None:
+    """Re-read a stored run's IC series as a live monitor report."""
+    try:
+        record = load_run(run, root)
+    except FileNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    name = model or str(record["selected"])
+    try:
+        ic = stored_ic(record, name)
+    except KeyError as exc:
+        typer.echo(f"run {run} has no model {name!r}", err=True)
+        raise typer.Exit(code=1) from exc
+    # A stored run may hold under six months of IC; the window is then half the
+    # history, so the comparison window still has dates to compare against.
+    span = max(2, min(int(window), len(ic) // 2 or len(ic)))
+    report = monitor_ic(ic, window=span, alert_ic=0.02)
+    typer.echo(RESEARCH_ONLY)
+    typer.echo(f"monitor: {name} from run {run} ({len(ic)} scored dates, window {span})")
+    typer.echo(report.describe())
+    if report.alerts:
+        for alert in report.alerts:
+            typer.echo(f"ALERT: {alert}")
+    else:
+        typer.echo("no alert thresholds breached")
+    for probe in triage(report):
+        typer.echo(f"triage: {probe}")
+
+
+@app.command()
+def holdout(
+    run: str = typer.Argument(..., help="Run id."),
+    root: Path = typer.Option(Path("runs"), "--root", help="Directory holding stored runs."),
+    open_: bool = typer.Option(
+        False, "--open", help="Open the holdout once; there is no second chance."
+    ),
+    reason: str = typer.Option("", "--reason", help="Why it is being opened; recorded."),
+) -> None:
+    """Show or open a run's single-use holdout."""
+    try:
+        record = load_run(run, root)
+    except FileNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    payload = record["holdout"]
+    lock = LockedHoldout(payload["path"], payload["dates"])
+    if not open_:
+        typer.echo(
+            f"holdout {'open' if lock.is_open else 'locked'}: {lock.n_dates} "
+            f"dates at {lock.path}"
+        )
+        typer.echo(RESEARCH_ONLY)
+        return
+    try:
+        dates = lock.open(reason=reason or "opened via alpharig holdout")
+    except HoldoutError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    payload["opened"] = True
+    path = run_directory(run, root) / "run.json"
+    path.write_text(
+        json.dumps(record, indent=2, default=str) + "\n",
+        encoding="utf-8",
+    )
+    typer.echo(
+        f"holdout opened once: {len(dates)} dates "
+        f"{dates[0].date()}..{dates[-1].date()}, hash {lock.holdout_hash[:12]}"
+    )
+    typer.echo(f"record: {lock.path}")
+    typer.echo(RESEARCH_ONLY)
 
 
 @app.command()

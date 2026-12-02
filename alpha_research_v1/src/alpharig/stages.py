@@ -104,7 +104,7 @@ STAGES: tuple[Stage, ...] = (
         title="CLI and reports",
         goal="End-to-end commands and reports whose first line is the audit verdict and which repeat every data-quality warning.",
         gate="Every command runs; report contains n_eff, CV gap, null score, noise band, trial count, net P&L, capacity, decay and verdict.",
-        status="pending",
+        status="done",
     ),
     Stage(
         number=10,

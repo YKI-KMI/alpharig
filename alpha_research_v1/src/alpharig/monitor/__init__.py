@@ -21,7 +21,6 @@ narrows it, and only evidence from the validation harness answers it.
 from __future__ import annotations
 
 from alpharig.monitor.decay import (
-    Collapse,
     DecayFit,
     decay_curve,
     decay_rate,
@@ -46,7 +45,6 @@ from alpharig.monitor.refit import (
 
 __all__ = [
     "AlertPolicy",
-    "Collapse",
     "DecayFit",
     "MonitorReport",
     "RefitChoice",

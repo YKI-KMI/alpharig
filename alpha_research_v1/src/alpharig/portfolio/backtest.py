@@ -80,7 +80,6 @@ def backtest(
     forward: pd.DataFrame,
     costs: CostModel,
     band: float | None = None,
-    capital: float = 1.0,
     participation: float = 0.0,
 ) -> BacktestResult:
     """P&L a book would have earned net of trading costs.
@@ -98,8 +97,6 @@ def backtest(
         The cost model charged on traded notional.
     band:
         No-trade band in weight units; ``None`` trades to target every date.
-    capital:
-        Book value the weights are measured against.
     participation:
         Participation the impact term assumes, in ``[0, 1]``. A single
         book-wide number is an approximation: the ADV-aware version belongs
@@ -113,11 +110,8 @@ def backtest(
     Raises
     ------
     ValueError
-        If either panel is empty, the weights are unindexed, or ``capital`` is
-        not positive.
+        If either panel is empty or the weights are unindexed.
     """
-    if float(capital) <= 0.0:
-        raise ValueError("capital must be positive")
     target = weights.astype(float)
     if not isinstance(target.index, pd.DatetimeIndex):
         raise ValueError("weights must be indexed by date")
@@ -133,11 +127,14 @@ def backtest(
     priceable = returns.notna()
     held = held.where(priceable, 0.0)
 
-    gross = (held * returns.fillna(0.0)).sum(axis=1) * float(capital)
+    # Everything is a fraction of the book: weights already are, so a capital
+    # figure would cancel out of every bps line and only invite a result that
+    # is really a currency amount to be read as a basis-point return.
+    gross = (held * returns.fillna(0.0)).sum(axis=1)
     changes = held.diff().abs().sum(axis=1)
     if len(held):
         changes.iloc[0] = held.iloc[0].abs().sum()
-    traded = changes.fillna(0.0) * float(capital)
+    traded = changes.fillna(0.0)
     charge = costs.one_way_bps(participation) / 1e4
     cost = traded * charge
 
@@ -152,7 +149,7 @@ def backtest(
         gross_bps=float(gross.mean()) * 1e4,
         cost_bps=float(cost.mean()) * 1e4,
         net_bps=float(net.mean()) * 1e4,
-        turnover=float(0.5 * traded.mean() / float(capital)),
+        turnover=float(0.5 * traded.mean()),
         n_dates=int(len(net)),
         net_sharpe=float(sharpe),
     )

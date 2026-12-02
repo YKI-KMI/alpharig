@@ -317,7 +317,6 @@ def monitor_ic(
     months_per_window: float | None = None,
     alert_ic: float = 0.02,
     turnover: float = float("nan"),
-    hit_rate: float | None = None,
     exposures: Mapping[str, float] | None = None,
     policy: AlertPolicy | None = None,
     backtest_ic: float | None = None,
@@ -338,8 +337,6 @@ def monitor_ic(
         Cost-covering IC the crossing projection is aimed at.
     turnover:
         One-way turnover of the book, when known.
-    hit_rate:
-        Share of positive IC dates; computed from the window when omitted.
     exposures:
         Factor exposures to carry into the report.
     policy:
@@ -389,7 +386,7 @@ def monitor_ic(
     fitted_half_life = half_life(rate) if np.isfinite(rate) else float("nan")
     crossing = (
         crossing_months(window_ic, rate, alert_ic)
-        if np.isfinite(rate) and rate > 0.0
+        if np.isfinite(rate)
         else (0.0 if window_ic <= float(alert_ic) else math.inf)
     )
     as_of = pd.Timestamp(values.index[-1])
@@ -412,9 +409,7 @@ def monitor_ic(
         crossing_months=float(crossing),
         crossing_date=crossing_date,
         turnover=float(turnover),
-        hit_rate=(
-            float((current > 0.0).mean()) if hit_rate is None else float(hit_rate)
-        ),
+        hit_rate=float((current > 0.0).mean()),
         exposures=dict(exposures or {}),
         months_needed=float(needed),
         single_month_warning=len(values) < SINGLE_MONTH_DATES,

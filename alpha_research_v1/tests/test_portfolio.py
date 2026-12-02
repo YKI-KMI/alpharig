@@ -333,8 +333,9 @@ def test_backtest_charges_the_opening_book_and_the_band_saves_cost():
     assert trading.turnover > stationary.turnover
     assert stationary.cost_bps < trading.cost_bps
 
+    # A book with no date index is refused rather than silently aligned.
     with pytest.raises(ValueError):
-        backtest(weights, forward, model, capital=0.0)
+        backtest(weights.set_axis(range(len(weights))), forward, model)
 
 
 def test_mapper_must_match_the_target():

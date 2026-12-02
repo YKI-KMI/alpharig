@@ -1,0 +1,11 @@
+# Declared before the run sees a number: change one of these and the report
+# says so, because the trial ledger records the configuration hash.
+horizon: 5
+n_folds: 4
+test_size: 20
+cost_bps: 5.0
+band: 0.05
+capital: 10000000
+trial_budget: 20
+decay_fraction: 0.6
+seed: 7

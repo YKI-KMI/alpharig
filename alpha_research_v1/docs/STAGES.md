@@ -34,7 +34,7 @@ The executable version of this plan is `src/alpharig/stages.py`; run
 | 6 | blending-regimes | done | Blend IC/breadth, causal regimes, hard-switch refusal |
 | 7 | portfolio-costs | done | Sizing, band arithmetic, capacity break-even/peak |
 | 8 | monitoring | done | Decay half-life, alert crossing, refit cadence |
-| 9 | cli-reports | pending | Full report with audit verdict on line one |
+| 9 | cli-reports | done | Full report with audit verdict on line one |
 | 10 | autoresearch | pending | Budgeted loop that can say "no promotable alpha found" |
 | 11 | release | pending | `pytest -q` green, limits documented, no advice |
 
@@ -382,15 +382,55 @@ over the books that have it.
 
 **Goal.** One command per question; the audit verdict on line one.
 
-**Commands.** `synth`, `scan-horizon`, `run <config.yaml>`, `audit <run_id>`,
-`promote <run_id>`, `capacity <run_id>`, `monitor <model_id>`,
-`holdout --open`, `stages`, `autoresearch`.
+**Commands.** `synth`, `scan-horizon`, `run [--config run.yaml]`,
+`audit [run_id]`, `promote <run_id>`, `capacity <run_id>`,
+`monitor <run_id> [--model]`, `holdout <run_id> [--open]`, `stages`.
+`autoresearch` arrives with Stage 10; a command that does not run end-to-end is
+not shipped early to make the list look complete.
 
-**Report contents.** Data-quality warnings; n_eff; row-vs-date CV gap; null
-score; baseline vs candidate with noise band; trial count and deflated score;
-net-of-cost results; turnover; capacity; decay curve; audit verdict.
+**Build.**
+- `report/experiment.py`: `ExperimentConfig` (declared before a number is
+  seen, loadable from YAML), `run_experiment` (features -> purged folds ->
+  ridge/GBM on identical rows -> promotion gate -> net-of-cost book -> ADV
+  capacity -> frozen-model decay study -> five audit probes) writing `run.json`
+  and the trial ledger, plus `load_run` / `stored_ic` for every later command.
+- `report/text.py`: the verdict-first report — data-quality warnings verbatim,
+  n_eff and the row-vs-date gap, models at zero cost, the gate with its noise
+  bar, the shuffled-label null and best-of-N band, trial count and deflated IC,
+  gross/cost/net with turnover, capacity, the decay curve, the audit block.
+- `cli.py`: one command per question, every stored-run command reading
+  `run.json` instead of re-running the pipeline.
 
-**Gate.** Every command runs end-to-end; first line is PASS / SUSPECT / FAIL.
+**Conventions.** Model spread and turnover are zero-cost (Stage 5 accounting);
+the headline P&L is Stage 7's three-way split. Capacity reports ADV utilisation
+against the 7.5% limit and the parametric break-even/peak in participation
+units. The decay study fits one frozen ridge on the first 60% of the calendar,
+so a curve that mixes refits is never used to answer "how fast did this model
+fade"; monthly IC is printed even when it is too noisy to fit a half-life, and
+the reason is printed with it. When a YAML declaration is supplied it wins over
+the flags, and its seed drives the panel as well as the models.
+
+**Acceptance tests.** Eleven in `tests/test_report.py`. A run writes
+`run.json`, `trials.jsonl` and a report whose first line is PASS/SUSPECT/FAIL
+with every required section; re-rendering the stored record reproduces that
+first line exactly. `audit <run_id>` re-prints the stored verdict first and the
+n_eff; `promote` prints the gate with its standard error; `capacity` prints
+bucket utilisation and break-even; `monitor` prints the rolling IC and the three
+triage probes; `holdout --open` opens once and refuses the second attempt;
+`scan-horizon` reports a peak and a recommendation; a YAML declaration is
+honoured; a missing run exits 1 with a message; an invalid declaration exits 2.
+
+Measured on the demo run (50 names, 320 dates, seed 7): 75 out-of-sample dates,
+n_eff 15.0, null SE 0.1155, row-split inflation 7.1x; ridge IC 0.1612 against
+GBM 0.1278, gate keeps ridge at -0.0334 = -1.83 SE with 1/4 sub-periods;
+shuffled-label null -0.0006 and selection band 0.1360; 2 of 20 trials, deflated
+IC 0.1083; gross 91.74 bp, cost 0.34 bp, net
+91.41 bp a day at turnover 0.034; the illiquid bucket at 5.02x its limit,
+break-even 1.74x, peak 0.94x;
+decay months 0.0596..0.1671 with no half-life (rate -0.1128, r2 0.16); audit
+PASS on five probes.
+
+**Gate.** All above green.
 
 ---
 

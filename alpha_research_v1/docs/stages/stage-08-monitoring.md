@@ -86,6 +86,19 @@ on the same evidence).
   is current; its weights are equal because the data has not earned anything
   more clever.
 
+## Cut in the Stage 9 review
+
+- **`monitor_ic(hit_rate=...)` was an override of a number it computes.** No
+  caller used it, and a value other than the window's own would describe a
+  different series than the one being monitored. The report always computes the
+  share of positive IC dates from the window it watched.
+- **The crossing projection re-implemented `crossing_months`'s branches.** The
+  two-way ternary and the function agreed, which is exactly the kind of
+  duplication that stops agreeing; `monitor_ic` now calls the function once for
+  any finite rate.
+- **`Collapse` was exported from `alpharig.monitor` although nothing imported
+  it.** The alias stays in `decay.py`, where it annotates `DecayFit.collapse`.
+
 ## Findings carried forward
 
 - **The detection arithmetic is the finding.** A 2% IC gap at 8% monthly

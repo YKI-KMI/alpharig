@@ -5,7 +5,7 @@
 alpharig is a research framework whose first job is not to find alpha. Its
 first job is to make it hard to fool ourselves. Point-in-time data, purged
 date-grouped validation, fold-only preprocessing, an append-only trial ledger,
-a single-use holdout and a leakage audit are designed into the plumbing rather than bolted on at the end. Stages 0–8 exist today: the validation
+a single-use holdout and a leakage audit are designed into the plumbing rather than bolted on at the end. Stages 0–9 exist today: the validation
 harness, the audit that tries to make each result fail, the model gate that has
 to be beaten by more than noise, the blending and regime machinery that stops
 one idea from being counted three times or dated with the future, and the
@@ -32,7 +32,7 @@ and run `alpharig stages --verbose`.
 | 6 | Blending, orthogonalisation, regimes | done |
 | 7 | Positions, costs, capacity | done |
 | 8 | Live monitoring, decay, refit | done |
-| 9 | CLI and reports | pending |
+| 9 | CLI and reports | done |
 | 10 | Automation loop | pending |
 | 11 | Release and definition of done | pending |
 
@@ -308,6 +308,31 @@ print(result.describe())                       # gross, cost, net, turnover
   `ensemble_recent` averages the last few fits as the alternative to choosing a
   cadence.
 
+## What Stage 9 provides
+
+- **One stored run per experiment** (`alpharig run`). Features, purged folds,
+  ridge and GBM on identical rows, the promotion gate, the net-of-cost book,
+  ADV-based capacity, a frozen-model decay study and the five audit probes,
+  all written to `run.json` beside the trial ledger. A declaration can live in
+  YAML (`configs/run_lab.yaml`); every later command reads the record instead
+  of re-running anything.
+- **A verdict-first report** (`report_lines`). Line one is PASS / SUSPECT /
+  FAIL; then the data-quality warnings verbatim, n_eff against the row-counted
+  alternative (7.1x inflation on the demo), model IC at zero cost, the gate with
+  its standard error, the shuffled-label null and best-of-N band, the trial
+  count with the deflated IC, gross/cost/net with turnover, capacity
+  utilisation, the decay curve and the full audit block.
+- **One command per question.** `audit <run>` re-prints the stored verdict,
+  `promote <run>` the gate, `capacity <run>` the bucket table and break-even
+  size, `monitor <run>` the rolling IC with the triage checklist,
+  `holdout <run> --open` the single-use holdout, plus `scan-horizon`, `synth`
+  and `stages`.
+- **Measured on the demo run** (50 names, 320 dates, seed 7): ridge IC 0.1612
+  against GBM 0.1278, so the gate keeps ridge (−0.0334 = −1.83 SE, 1/4
+  sub-periods); deflated IC 0.1083 after 2 of 20 trials; net 91.41 bp a day
+  after 0.34 bp of cost at 0.034 turnover; the illiquid bucket sits at 5.02x
+  its 7.5% limit, with break-even 1.74x and peak 0.94x.
+
 ## Repository layout
 
 ```
@@ -328,12 +353,13 @@ alpharig/
     selection/             # blending, orthogonalisation, causal regimes
     portfolio/             # mappers, no-trade bands, costs, capacity
     monitor/               # decay curves, live IC monitor, refit cadence
+    report/                # stored runs and the verdict-first report
     stages.py              # executable stage registry
     cli.py
   tests/
 ```
 
-Later stages add the report layer (Stage 9) and the automation loop (Stage 10).
+Later stages add the automation loop (Stage 10) and the release gate (Stage 11).
 
 ## Data-source limits (free sources)
 
