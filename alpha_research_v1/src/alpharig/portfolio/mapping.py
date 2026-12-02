@@ -42,10 +42,6 @@ class ScoreMapper:
         Symmetric bound on the mapped score (``c`` in the capped-z mapper), or
         ``None``. Clipping compresses the tail while leaving the middle of the
         cross-section untouched.
-    target_vol:
-        Annualised return volatility per unit of score, as a fraction of
-        capital. Used by the ``vol_scaled`` kind and by
-        :func:`vol_scaled_position`.
     gross:
         Gross exposure of the resulting book, ``sum(|w|)``.
     min_names:
@@ -55,13 +51,12 @@ class ScoreMapper:
     Raises
     ------
     ValueError
-        If ``kind`` is not a position mapper, ``clip`` or ``target_vol`` is not
-        positive, ``gross`` is not positive, or ``min_names`` is below two.
+        If ``kind`` is not a position mapper, ``clip`` is not positive,
+        ``gross`` is not positive, or ``min_names`` is below two.
     """
 
     kind: str = "zscore"
     clip: float | None = None
-    target_vol: float = 0.02
     gross: float = 1.0
     min_names: int = 5
 
@@ -73,8 +68,6 @@ class ScoreMapper:
             )
         if self.clip is not None and float(self.clip) <= 0.0:
             raise ValueError("clip must be positive when it is set")
-        if float(self.target_vol) <= 0.0:
-            raise ValueError("target_vol must be positive")
         if float(self.gross) <= 0.0:
             raise ValueError("gross must be positive")
         if int(self.min_names) < 2:
@@ -184,7 +177,6 @@ class ScoreMapper:
         clip = "uncapped" if self.clip is None else f"clip {float(self.clip):.2f}"
         return (
             f"mapper {self.kind} ({clip}), gross {float(self.gross):.2f}, "
-            f"target vol {float(self.target_vol):.1%} per unit of score, "
             f"min names {int(self.min_names)}"
         )
 

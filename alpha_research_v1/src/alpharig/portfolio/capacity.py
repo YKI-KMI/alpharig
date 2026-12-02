@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import math
 
-import numpy as np
 import pandas as pd
 
 #: Default cap on a position as a share of its ADV.
@@ -199,8 +198,6 @@ def bucket_capacity(
     positions: pd.Series,
     adv: pd.Series,
     fraction: float = DEFAULT_ADV_FRACTION,
-    buckets: tuple[float, ...] = DEFAULT_BUCKETS,
-    labels: tuple[str, ...] = DEFAULT_BUCKET_LABELS,
 ) -> pd.DataFrame:
     """Capacity report by liquidity bucket.
 
@@ -212,10 +209,6 @@ def bucket_capacity(
         Average daily volume per name, same index.
     fraction:
         Share of ADV a position may hold.
-    buckets:
-        ADV bucket edges, ascending.
-    labels:
-        Bucket names, one fewer than ``buckets``.
 
     Returns
     -------
@@ -228,18 +221,21 @@ def bucket_capacity(
     Raises
     ------
     ValueError
-        If an ADV is missing or the labels do not match the edges.
+        If an ADV is missing.
     """
     values = pd.Series(positions, dtype=float)
     volume = pd.Series(adv, dtype=float).reindex(values.index)
     if volume.isna().any():
         missing = list(volume.index[volume.isna()])
         raise ValueError(f"no ADV for names: {missing}")
-    if len(labels) != len(buckets) - 1:
-        raise ValueError("need one label per bucket interval")
 
     capped = cap_to_adv(values, volume, fraction)
-    assigned = pd.cut(volume, bins=list(buckets), labels=list(labels), right=False)
+    assigned = pd.cut(
+        volume,
+        bins=list(DEFAULT_BUCKETS),
+        labels=list(DEFAULT_BUCKET_LABELS),
+        right=False,
+    )
     frame = pd.DataFrame(
         {"desired": values.abs(), "capped": capped.abs(), "bucket": assigned},
         index=values.index,
@@ -270,37 +266,3 @@ def _check(alpha: float, cost_coefficient: float, gamma: float) -> None:
     if float(gamma) <= 0.0:
         raise ValueError("gamma must be positive")
 
-
-def capacity_table(
-    alpha: float,
-    cost_coefficient: float,
-    gamma: float,
-    sizes: object = None,
-) -> pd.DataFrame:
-    """Net profit across a range of sizes, with both landmarks marked.
-
-    Parameters
-    ----------
-    alpha:
-        Gross return per unit of size.
-    cost_coefficient:
-        ``c`` in ``c * Q ** gamma``.
-    gamma:
-        Cost curvature.
-    sizes:
-        Sizes to evaluate; defaults to 40 points from zero to twice the
-        break-even size.
-
-    Returns
-    -------
-    pd.DataFrame
-        ``size`` and ``net`` columns.
-    """
-    reach = break_even_capacity(alpha, cost_coefficient, gamma)
-    grid = (
-        np.linspace(0.0, 2.0 * reach, 40)
-        if sizes is None
-        else np.asarray(sizes, dtype=float)
-    )
-    net = alpha * grid - cost_coefficient * grid ** (1.0 + float(gamma))
-    return pd.DataFrame({"size": grid, "net": net})

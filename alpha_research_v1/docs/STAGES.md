@@ -33,7 +33,7 @@ The executable version of this plan is `src/alpharig/stages.py`; run
 | 5 | models-ledger | done | Multiplicity, best-of-N deflation, keep-linear vs promote-interaction, single holdout opening |
 | 6 | blending-regimes | done | Blend IC/breadth, causal regimes, hard-switch refusal |
 | 7 | portfolio-costs | done | Sizing, band arithmetic, capacity break-even/peak |
-| 8 | monitoring | pending | Decay half-life, alert crossing, refit cadence |
+| 8 | monitoring | done | Decay half-life, alert crossing, refit cadence |
 | 9 | cli-reports | pending | Full report with audit verdict on line one |
 | 10 | autoresearch | pending | Budgeted loop that can say "no promotable alpha found" |
 | 11 | release | pending | `pytest -q` green, limits documented, no advice |
@@ -334,22 +334,45 @@ the capacity report); that assumption is stated rather than hidden.
 **Goal.** Detect decay before P&L does, and triage before retraining.
 
 **Build.**
-- Decay-curve report: IC at 1, 2, 3… months after each training end; average,
-  exponential fit, half-life, graceful vs abrupt collapse.
-- Refit scheduler with configured cadence; cadence backtest net of cost;
-  prefer ensembles from recent refits.
-- Live monitor: rolling 6-month IC, `lambda = ln(IC1/IC2)/dt`,
-  `half-life = ln2/lambda`, projected date to cross cost-covering IC (0.02),
-  turnover, hit rate, factor exposures. Alerts in config; triage checklist
-  (data fault, disliked regime, crowding) before retrain/resize/retire.
-- P&L confirms, never detects. Warn about single-month noise and report months
-  needed to distinguish backtest mean from a lower live mean.
+- `monitor/decay.py`: `decay_curve` (IC at 1, 2, 3… whole months after each
+  training end, each date attributed to the latest fit at or before it),
+  `decay_rate`, `half_life`, and `fit_decay` (log-linear exponential fit with
+  rate, `ic0`, `r2` and a graceful/abrupt collapse verdict).
+- `monitor/live.py`: rolling-window `monitor_ic`, `crossing_months`, the
+  `AlertPolicy` floors, `months_to_distinguish` (two-sample power on monthly
+  IC), `factor_exposures` (rank correlation, not a beta) and `triage`
+  (data fault, regime, crowding) before retrain/resize/retire.
+- `monitor/refit.py`: `refit_schedule`, `cadence_backtest` (one fit callback
+  at several cadences, each book held between refits and compared net of
+  cost), and `ensemble_recent` as the alternative to choosing a cadence.
+
+**Conventions.** Rates are per month, `lambda = ln(IC_earlier / IC_later)/dt`
+and `half-life = ln2/lambda`; a flat or improving IC has an infinite half-life
+and no crossing. The rolling window defaults to 126 trading dates (six months)
+and the elapsed span between the two windows to `window/21` months, overridable
+with `months_per_window` for a monthly series. Rates below `1e-9` per month are
+treated as zero: an IC is measured to about `1e-4`, so anything smaller is
+noise dressed as a projection. A window under 42 scored dates carries the
+single-month warning, and a name missing from one ensemble book is averaged
+over the books that have it.
 
 **Acceptance tests.**
-- IC 0.055 → 0.019 over 15 months → lambda ≈0.071, half-life ≈9.8 months.
-- IC 0.06, half-life 12, alert 0.02 → crossing ≈19 months.
-- Planted half-life recovered within tolerance.
-- Single-month IC warning present.
+- IC 0.055 → 0.019 over 15 months → lambda 0.07086, half-life 9.782 months.
+- IC 0.06, half-life 12, alert 0.02 → crossing 19.02 months (2025-07-01 from a
+  December 2023 report date); a higher alert is crossed sooner, an IC already
+  below the alert has crossed, and a flat IC never does.
+- A planted `0.10 * 2**(-m/12)` IC curve scored through
+  `cross_sectional_ic` recovers a 12.52-month half-life (r2 0.807, graceful)
+  from 18 months of 1,200-name cross-sections; five flat months then one drop
+  is classified abrupt instead of being given a half-life.
+- A 20-date window warns about a single month; 126 dates do not. A 2% IC gap
+  with 8% monthly dispersion needs 125.58 months at 80% power, and halving the
+  gap quadruples it: P&L confirms, it never detects.
+- A decayed book (0.05 → 0.015 over six months) trips both the 0.020 IC floor
+  and the 6.0-month half-life floor at a 3.5-month half-life.
+- Refit cadence: at zero cost 21 dates wins (1.00 bp gross against 0.67 and
+  0.00); at 1% per unit traded 126 dates wins (-0.79 bp against -4.56 and
+  -4.89), because 21 and 42 trade 8 units of notional against 126's 4.
 
 **Gate.** All above green.
 

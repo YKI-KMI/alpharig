@@ -15,7 +15,7 @@ This package keeps each decision explicit, immutable and separately testable.
 
 from __future__ import annotations
 
-from alpharig.portfolio.backtest import BacktestResult, backtest, turnover
+from alpharig.portfolio.backtest import BacktestResult, backtest
 from alpharig.portfolio.bands import (
     apply_band,
     apply_band_frame,
@@ -29,7 +29,6 @@ from alpharig.portfolio.capacity import (
     break_even_capacity,
     bucket_capacity,
     capacity_profit,
-    capacity_table,
     cap_to_adv,
     profit_max_capacity,
 )
@@ -52,12 +51,10 @@ __all__ = [
     "bucket_capacity",
     "cap_to_adv",
     "capacity_profit",
-    "capacity_table",
     "cost_band",
     "fused_ridge",
     "holding_cost",
     "profit_max_capacity",
     "tune_turnover_penalty",
-    "turnover",
     "vol_scaled_position",
 ]

@@ -157,23 +157,3 @@ def backtest(
         net_sharpe=float(sharpe),
     )
 
-
-def turnover(weights: pd.DataFrame) -> pd.Series:
-    """One-way turnover per date of a weight panel.
-
-    Parameters
-    ----------
-    weights:
-        Dates x names weights.
-
-    Returns
-    -------
-    pd.Series
-        ``0.5 * sum(|dw|)`` per date, with the opening book counted as a
-        trade from zero.
-    """
-    values = weights.astype(float).fillna(0.0)
-    changes = values.diff().abs().sum(axis=1)
-    if len(values):
-        changes.iloc[0] = values.iloc[0].abs().sum()
-    return (0.5 * changes).fillna(0.0)

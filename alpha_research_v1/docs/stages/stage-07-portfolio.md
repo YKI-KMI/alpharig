@@ -20,11 +20,11 @@ produces), Stage 9 (the report prints gross, cost and net separately).
       `k * sqrt(participation)`.
 - [x] `portfolio/capacity.py` — `capacity_profit`, `break_even_capacity`,
       `profit_max_capacity`, `adv_limit` (7.5%), `cap_to_adv`,
-      `bucket_capacity`, `capacity_table`.
+      `bucket_capacity`.
 - [x] `portfolio/penalty.py` — `fused_ridge` (the turnover penalty inside the
       fit), `tune_turnover_penalty` (net-of-cost walk-forward, table included),
       `PenaltyChoice`.
-- [x] `portfolio/backtest.py` — `backtest`, `turnover`, `BacktestResult`.
+- [x] `portfolio/backtest.py` — `backtest`, `BacktestResult`.
 
 ## Acceptance tests
 
@@ -95,6 +95,26 @@ produces), Stage 9 (the report prints gross, cost and net separately).
 - **Impact needs ADV, so it lives with capacity.** The backtest accepts one
   book-wide participation and says so; the per-name version is
   `bucket_capacity`, which knows each name's volume.
+
+## Cut in the Stage 8 review
+
+- **`ScoreMapper.target_vol` was declared but never used.** The `vol_scaled`
+  kind divides by the name's volatility and then gross-normalises, so the field
+  changed nothing except a line in `describe` and a validation branch — worse
+  than dead code, because it read like a sizing decision. Removed from the
+  mapper; `vol_scaled_position` keeps the parameter, where it really does set
+  the notional.
+- **`capacity_table` was cut.** No caller, no test, no report: a net-profit
+  curve for a plot. `capacity_profit`, `break_even_capacity` and
+  `profit_max_capacity` already answer the three questions it existed to draw.
+- **`backtest.turnover` was cut.** It duplicated the arithmetic behind
+  `BacktestResult.turnover` and had no caller.
+- **`apply_band_frame` no longer re-implements the band.** It called the same
+  arithmetic inline, so the module had two copies of the sign/edge rule; it now
+  calls `band_trade` per name.
+- **`bucket_capacity`'s `buckets`/`labels` arguments were cut.** Nothing passed
+  them, and they carried the only untested branch in the module; the tiers are
+  now the declared `DEFAULT_BUCKETS` convention rather than a per-call choice.
 
 ## Findings carried forward
 

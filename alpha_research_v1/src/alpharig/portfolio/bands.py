@@ -185,13 +185,14 @@ def apply_band_frame(
     position = pd.Series(0.0, index=values.columns)
     for date in values.index:
         desired = values.loc[date]
-        gap = desired - position
-        inside = gap.abs() <= float(band)
-        if full:
-            trade = gap.mask(inside, 0.0)
-        else:
-            trade = np.sign(gap) * (gap.abs() - float(band)).clip(lower=0.0)
-            trade = trade.mask(inside, 0.0)
+        trade = pd.Series(
+            [
+                band_trade(target, current, band, full=full)
+                for target, current in zip(desired, position)
+            ],
+            index=values.columns,
+            dtype=float,
+        ).where(desired.notna(), 0.0)
         position = position + trade.fillna(0.0)
         held.loc[date] = position
     return held

@@ -5,7 +5,7 @@
 alpharig is a research framework whose first job is not to find alpha. Its
 first job is to make it hard to fool ourselves. Point-in-time data, purged
 date-grouped validation, fold-only preprocessing, an append-only trial ledger,
-a single-use holdout and a leakage audit are designed into the plumbing rather than bolted on at the end. Stages 0–7 exist today: the validation
+a single-use holdout and a leakage audit are designed into the plumbing rather than bolted on at the end. Stages 0–8 exist today: the validation
 harness, the audit that tries to make each result fail, the model gate that has
 to be beaten by more than noise, the blending and regime machinery that stops
 one idea from being counted three times or dated with the future, and the
@@ -31,7 +31,7 @@ and run `alpharig stages --verbose`.
 | 5 | Models, baseline gate, trial ledger | done |
 | 6 | Blending, orthogonalisation, regimes | done |
 | 7 | Positions, costs, capacity | done |
-| 8 | Live monitoring, decay, refit | pending |
+| 8 | Live monitoring, decay, refit | done |
 | 9 | CLI and reports | pending |
 | 10 | Automation loop | pending |
 | 11 | Release and definition of done | pending |
@@ -281,6 +281,33 @@ result = backtest(weights, forward, CostModel(spread_bps=6, commission_bps=2))
 print(result.describe())                       # gross, cost, net, turnover
 ```
 
+## What Stage 8 provides
+
+- **Decay curves** (`alpharig.monitor.decay`). IC at 1, 2, 3… whole months
+  after each training end, each date attributed to the latest fit at or before
+  it, plus a log-linear exponential fit: 0.055 → 0.019 over fifteen months is
+  0.0709 per month, a 9.8-month half-life. The fit also says *how* it fell —
+  gracefully, or one month carrying half the decline — because a fading model
+  and a broken vendor field are not the same problem.
+- **A live read** (`monitor_ic`). Rolling six-month IC against the six months
+  before it, the implied rate and half-life, and the projected date the IC
+  crosses the 0.02 cost-covering level: 0.06 on a 12-month half-life crosses in
+  19 months. Turnover, IC hit rate and factor exposures travel with it.
+- **Alerts that lead somewhere** (`AlertPolicy`, `triage`). IC, half-life and
+  turnover thresholds raise an alert; the checklist then asks about a data
+  fault, a disliked regime and crowding before anything is retrained, resized
+  or retired.
+- **Honest noise accounting** (`months_to_distinguish`). A 2% IC gap with 8%
+  monthly dispersion needs 126 months of evidence at 80% power, and a window
+  under two months says so instead of reporting a trend. P&L confirms; it never
+  detects.
+- **Refit cadence on net P&L** (`cadence_backtest`). One fit callback at 21, 42
+  and 126 dates, each book held between refits: at zero cost the freshest wins
+  with 1.00 bp a day gross; at 1% per unit traded the quarterly refit wins at
+  −0.79 bp against −4.56, because it trades half the notional.
+  `ensemble_recent` averages the last few fits as the alternative to choosing a
+  cadence.
+
 ## Repository layout
 
 ```
@@ -300,12 +327,13 @@ alpharig/
     models/                # ridge/GBM, promotion gate, trial ledger, holdout
     selection/             # blending, orthogonalisation, causal regimes
     portfolio/             # mappers, no-trade bands, costs, capacity
+    monitor/               # decay curves, live IC monitor, refit cadence
     stages.py              # executable stage registry
     cli.py
   tests/
 ```
 
-Later stages add `monitor/` (Stage 8).
+Later stages add the report layer (Stage 9) and the automation loop (Stage 10).
 
 ## Data-source limits (free sources)
 

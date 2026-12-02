@@ -96,7 +96,7 @@ STAGES: tuple[Stage, ...] = (
         title="Live monitoring, decay, refit",
         goal="Decay curves, refit cadence backtests, live IC monitor, triage checklist before retrain/resize/retire.",
         gate="Decay lambda/half-life, alert crossing date, planted half-life recovery, noisy-IC sample-size warning.",
-        status="pending",
+        status="done",
     ),
     Stage(
         number=9,
