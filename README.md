@@ -39,7 +39,7 @@ and run `alpharig stages --verbose`.
 ## Verify
 
 Every stage is accepted by the same suite; no threshold is relaxed to reach
-green. The suite currently holds 184 tests and finishes in about 85 seconds.
+green. The suite currently holds 189 tests and finishes in about 80 seconds.
 
 ```bash
 pytest -q
@@ -86,6 +86,35 @@ Show the stage plan:
 ```bash
 alpharig stages --verbose
 ```
+
+## Running on real data
+
+The synthetic lab is the only place the right answer is known. To look at
+real markets, download a real panel once and point the same pipeline at it:
+
+```bash
+python -m pip install -e ".[yfinance]"
+alpharig live --tickers AAPL,MSFT,NVDA,AMZN --start 2023-01-01 --out data/live
+alpharig run --data data/live --horizon 5 --folds 4
+alpharig autoresearch --data data/live --budget 20
+alpharig scan-horizon --data data/live
+```
+
+`alpharig live` downloads daily closes and volumes, derives returns and
+listing intervals, writes the canonical Parquet tables plus `meta.json`
+(source, fetch time, snapshot hash, data-quality report) and prints every
+data-quality warning. `--fundamentals` additionally downloads quarterly
+fundamentals (one request per ticker) and marks their release timestamps as
+assumed. The `--data` directory is accepted by `run`, `audit`,
+`scan-horizon` and `autoresearch`; nothing is fetched implicitly during a
+run, and a stored panel whose prices no longer match its snapshot hash is
+refused.
+
+The live path inherits the free-source limits below and repeats them in
+every report: survivorship bias (yfinance lists only today's names),
+retroactively revised prices, and assumed fundamental release lags. A live
+number is a price-only, survivorship-biased estimate until a point-in-time
+vendor feed replaces it.
 
 ## What Stage 1 provides
 

@@ -17,6 +17,13 @@
       availability, no look-ahead.
 - [x] `data/adapters.py` — interface, CSV/Parquet adapter, in-memory adapter,
       optional yfinance adapter with survivorship/restatement warnings.
+- [x] `data/live.py` — `LivePanel`: one real download, derived returns and
+      listing intervals, snapshot hash, Parquet round-trip, and a refusal when
+      a stored panel was edited after the download.
+- [x] `data/panel.py` — the typed `MarketPanel` surface shared by the
+      synthetic lab and the live download.
+- [x] `cli.py` — `live` downloads and stores a real panel; `run`, `audit`,
+      `scan-horizon` and `autoresearch` accept `--data`.
 - [x] `synth/generator.py` — market + sector factors, calibrated rho, planted
       IC and half-life, sign-flip interaction, release lags, delistings,
       restrictions, fat tails, ground truth, Parquet/JSON round-trip.
@@ -44,6 +51,11 @@
 | Missing release timestamps warn loudly | `test_adapters.py::test_missing_release_timestamps_warn_loudly_and_are_filled` | passing |
 | Survivorship warning repeated in header | `test_adapters.py::test_survivorship_bias_is_warned_and_repeated_in_header` | passing |
 | yfinance path parses and warns | `test_adapters.py::test_yfinance_adapter_parses_and_warns` | passing |
+| Live panel derives returns, calendar and listings | `test_live_panel.py::test_live_panel_derives_returns_calendar_and_listings` | passing |
+| Live panel warns on construction | `test_live_panel.py::test_live_panel_warns_when_it_is_built` | passing |
+| Live round-trip keeps the snapshot hash | `test_live_panel.py::test_live_panel_round_trip_keeps_the_snapshot` | passing |
+| Edited live files are refused | `test_live_panel.py::test_live_panel_refuses_a_tampered_snapshot` | passing |
+| CLI download is stored and consumed | `test_live_panel.py::test_live_command_stores_a_download_and_the_pipeline_consumes_it` | passing |
 | Calendar and universe PIT filters | `test_calendar_universe.py` | passing |
 | CLI synth writes a panel | `test_cli.py::test_synth_command_writes_a_panel` | passing |
 

@@ -13,6 +13,8 @@ import typer
 from pydantic import ValidationError
 
 from alpharig import RESEARCH_ONLY, __version__
+from alpharig.data.live import LivePanel
+from alpharig.data.panel import MarketPanel
 from alpharig.data.quality import (
     DataQualityReport,
     check_fundamentals,
@@ -50,15 +52,26 @@ app = typer.Typer(
 
 
 def _panel(
-    panel: Optional[Path], stocks: int, periods: int, seed: int
-) -> tuple[SyntheticPanel, str]:
+    panel: Optional[Path],
+    data: Optional[Path],
+    stocks: int,
+    periods: int,
+    seed: int,
+) -> tuple[MarketPanel, str]:
     """Load a saved panel or generate the single-sector lab panel.
 
     The generated panel has one sector: a run report is about the pipeline, and
     a sector factor would add one more explanation for every number in it.
     Delistings are left at their default so the membership history is real and
     the survivorship check has something to pass on.
+
+    ``data`` names a real panel downloaded by ``alpharig live`` and wins over
+    ``panel``: the same pipeline runs on real markets, on the snapshot hash the
+    download recorded.
     """
+    if data is not None:
+        live = LivePanel.read(data)
+        return live, live.describe()
     if panel is not None:
         return SyntheticPanel.read(panel), f"panel {panel}"
     spec = PanelSpec(
@@ -78,7 +91,7 @@ def _panel(
     return SyntheticPanelGenerator(spec).generate(), f"synthetic panel seed={seed}"
 
 
-def _returns(data: SyntheticPanel) -> pd.DataFrame:
+def _returns(data: MarketPanel) -> pd.DataFrame:
     """Wide returns panel of a synthetic panel."""
     return (
         data.returns.pivot(index="date", columns="ticker", values="ret")
@@ -202,6 +215,9 @@ def audit(
     panel: Optional[Path] = typer.Option(
         None, "--panel", "-p", help="Saved synthetic panel directory; generated if omitted."
     ),
+    data: Optional[Path] = typer.Option(
+        None, "--data", "-d", help="Saved live panel from `alpharig live`; wins over --panel."
+    ),
     stocks: int = typer.Option(80, "--stocks", help="Names when generating a panel."),
     periods: int = typer.Option(260, "--periods", help="Periods when generating a panel."),
     seed: int = typer.Option(11, "--seed", help="Seed when generating a panel."),
@@ -224,16 +240,19 @@ def audit(
         )
         typer.echo(RESEARCH_ONLY)
         return
-    if panel is not None:
-        data = SyntheticPanel.read(panel)
+    if data is not None:
+        subject_panel = LivePanel.read(data)
+        subject = subject_panel.describe()
+    elif panel is not None:
+        subject_panel = SyntheticPanel.read(panel)
         subject = str(panel)
     else:
         spec = PanelSpec(n_stocks=stocks, n_periods=periods, seed=seed)
-        data = SyntheticPanelGenerator(spec).generate()
+        subject_panel = SyntheticPanelGenerator(spec).generate()
         subject = f"synthetic panel seed={seed}"
 
     returns = (
-        data.returns.pivot(index="date", columns="ticker", values="ret")
+        subject_panel.returns.pivot(index="date", columns="ticker", values="ret")
         .sort_index()
         .astype(float)
     )
@@ -265,7 +284,7 @@ def audit(
     audit_run.canary(returns)
     audit_run.plausibility(ic, n_trials=1)
     audit_run.fit_inside_fold(audit_pipeline.transforms, momentum, audit_fold)
-    audit_run.universe_point_in_time(data.universe(), calendar)
+    audit_run.universe_point_in_time(subject_panel.universe(), calendar)
     report = audit_run.report()
 
     for line in report.lines():
@@ -285,17 +304,83 @@ def stages(
     typer.echo(format_plan(verbose=verbose))
 
 
+@app.command("live")
+def live(
+    tickers: str = typer.Option(
+        ..., "--tickers", "-t", help="Comma-separated symbols, e.g. AAPL,MSFT,NVDA."
+    ),
+    start: str = typer.Option(..., "--start", help="First date, e.g. 2023-01-01."),
+    end: Optional[str] = typer.Option(None, "--end", help="Last date; today if omitted."),
+    out: Path = typer.Option(
+        Path("data/live"), "--out", "-o", help="Directory for the downloaded panel."
+    ),
+    interval: str = typer.Option(
+        "1d", "--interval", help="yfinance interval, e.g. 1d, 1wk, 1mo."
+    ),
+    fundamentals: bool = typer.Option(
+        False,
+        "--fundamentals",
+        help="Also download quarterly fundamentals (one request per ticker).",
+    ),
+    lag: int = typer.Option(
+        90, "--lag", help="Assumed release lag when fundamentals carry none, in days."
+    ),
+) -> None:
+    """Download a real market panel and store it for the research commands.
+
+    yfinance is a convenience source: delisted names are missing, prices are
+    revised retroactively and fundamentals carry no release timestamps. Every
+    defect is printed and stored in ``meta.json``; none is repaired. Pass the
+    output directory to ``run --data``, ``audit --data``, ``scan-horizon --data``
+    or ``autoresearch --data``.
+    """
+    symbols = [symbol.strip().upper() for symbol in tickers.split(",") if symbol.strip()]
+    if not symbols:
+        typer.echo("at least one ticker is required", err=True)
+        raise typer.Exit(code=2)
+    try:
+        panel = LivePanel.fetch(
+            symbols,
+            start,
+            end,
+            interval=interval,
+            fundamentals=fundamentals,
+            assumed_release_lag_days=lag,
+        )
+    except (ImportError, ValueError, OSError) as exc:
+        typer.echo(f"live download failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(RESEARCH_ONLY)
+    typer.echo(f"alpharig {__version__} — live market data")
+    for line in panel.report.header_lines():
+        typer.echo(line)
+    panel.report.warn_all()
+    paths = panel.write(out)
+    typer.echo(panel.describe())
+    typer.echo(f"wrote {len(paths)} files under {out}")
+    typer.echo(f"run on it with: alpharig run --data {out}")
+    if panel.report.critical():
+        typer.echo(
+            "WARNING: critical data-quality defects were found; treat every "
+            "downstream result as biased.",
+            err=True,
+        )
+
+
 @app.command("scan-horizon")
 def scan_horizon(
     panel: Optional[Path] = typer.Option(
         None, "--panel", "-p", help="Saved synthetic panel directory; generated if omitted."
+    ),
+    data: Optional[Path] = typer.Option(
+        None, "--data", "-d", help="Saved live panel from `alpharig live`; wins over --panel."
     ),
     stocks: int = typer.Option(80, "--stocks", help="Names when generating a panel."),
     periods: int = typer.Option(320, "--periods", help="Periods when generating a panel."),
     seed: int = typer.Option(11, "--seed", help="Seed when generating a panel."),
 ) -> None:
     """Scan holding horizons for momentum and report the peak."""
-    data, source = _panel(panel, stocks, periods, seed)
+    data, source = _panel(panel, data, stocks, periods, seed)
     returns = _returns(data)
     momentum = returns.rolling(20, min_periods=10).sum().shift(1)
     try:
@@ -324,6 +409,9 @@ def run_command(
     ),
     panel: Optional[Path] = typer.Option(
         None, "--panel", "-p", help="Saved synthetic panel directory; generated if omitted."
+    ),
+    data: Optional[Path] = typer.Option(
+        None, "--data", "-d", help="Saved live panel from `alpharig live`; wins over --panel."
     ),
     stocks: int = typer.Option(60, "--stocks", help="Names when generating a panel."),
     periods: int = typer.Option(320, "--periods", help="Periods when generating a panel."),
@@ -361,7 +449,7 @@ def run_command(
         f"run-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-"
         f"{config_hash(asdict(config))[:6]}"
     )
-    data, source = _panel(panel, stocks, periods, seed)
+    data, source = _panel(panel, data, stocks, periods, seed)
     try:
         record = run_experiment(
             data, config, out / identifier, identifier, source=source
@@ -505,6 +593,9 @@ def autoresearch(
     panel: Optional[Path] = typer.Option(
         None, "--panel", "-p", help="Saved synthetic panel directory; generated if omitted."
     ),
+    data: Optional[Path] = typer.Option(
+        None, "--data", "-d", help="Saved live panel from `alpharig live`; wins over --panel."
+    ),
     stocks: int = typer.Option(60, "--stocks", help="Names when generating a panel."),
     periods: int = typer.Option(320, "--periods", help="Periods when generating a panel."),
     seed: int = typer.Option(7, "--seed", help="Seed for the panel and the challenger."),
@@ -516,7 +607,7 @@ def autoresearch(
     ),
 ) -> None:
     """Search signals, horizons and models under a declared trial budget."""
-    data, _ = _panel(panel, stocks, periods, seed)
+    data, _ = _panel(panel, data, stocks, periods, seed)
     try:
         grid = tuple(int(value) for value in horizons.split(",") if value.strip())
     except ValueError as exc:

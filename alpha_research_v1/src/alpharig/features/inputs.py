@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from alpharig.data.universe import PointInTimeUniverse, UniverseRules
-from alpharig.synth.generator import SyntheticPanel
+from alpharig.data.panel import MarketPanel
 
 
 @dataclass(frozen=True)
@@ -121,7 +121,7 @@ class SignalInputs:
 
 
 def build_signal_inputs(
-    panel: SyntheticPanel,
+    panel: MarketPanel,
     as_of: object,
     fields: Iterable[str] | None = None,
     rules: UniverseRules | None = None,

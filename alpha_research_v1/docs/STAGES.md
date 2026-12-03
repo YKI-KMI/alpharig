@@ -66,6 +66,10 @@ carry n_eff; code review rejects any statistic without one.
 - `data/adapters.py`: adapter interface (`load_prices`,
   `load_fundamentals`, `load_universe_membership(as_of)`), CSV/Parquet
   adapter, optional yfinance adapter.
+- `data/live.py`: `LivePanel` from one real download — derived returns and
+  listing intervals, snapshot hash, Parquet round-trip and a refusal when a
+  stored panel was edited after the download. `data/panel.py`: the typed
+  `MarketPanel` surface both the synthetic lab and the live panel satisfy.
 - Loud `DataQualityWarning` when a source lacks release timestamps or delisted
   names; the report header repeats every warning.
 - `data/store.py`: `as_of(field, t)` returns the latest vintage with
@@ -83,8 +87,11 @@ carry n_eff; code review rejects any statistic without one.
 - Synthetic panel recovers configured rho and planted IC within tolerance.
 - Adapter warns on missing release timestamps and missing delisted names.
 - PIT store rejects `release_ts < period_end`.
+- A live download derives returns and listings, warns loudly, round-trips
+  with the same snapshot hash, and is refused when edited afterwards.
 
-**Gate.** All above green; CLI writes a panel and reports n_eff.
+**Gate.** All above green; CLI writes a panel, downloads a real one
+(`alpharig live`) and reports n_eff.
 
 ---
 
@@ -382,11 +389,13 @@ over the books that have it.
 
 **Goal.** One command per question; the audit verdict on line one.
 
-**Commands.** `synth`, `scan-horizon`, `run [--config run.yaml]`,
+**Commands.** `synth`, `live`, `scan-horizon`, `run [--config run.yaml]`,
 `audit [run_id]`, `promote <run_id>`, `capacity <run_id>`,
 `monitor <run_id> [--model]`, `holdout <run_id> [--open]`, `stages`.
 `autoresearch` arrives with Stage 10; a command that does not run end-to-end is
-not shipped early to make the list look complete.
+not shipped early to make the list look complete. `run`, `audit`,
+`scan-horizon` and `autoresearch` also take `--data <dir>`: the same pipeline
+on a real panel downloaded by `alpharig live`.
 
 **Build.**
 - `report/experiment.py`: `ExperimentConfig` (declared before a number is

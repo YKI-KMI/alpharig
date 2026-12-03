@@ -55,7 +55,7 @@ from alpharig.portfolio import (
     backtest,
     break_even_capacity,
 )
-from alpharig.synth.generator import SyntheticPanel
+from alpharig.data.panel import MarketPanel
 from alpharig.validation import (
     Audit,
     PurgedWalkForward,
@@ -196,8 +196,8 @@ class _Scored:
     guard: FoldGuard
 
 
-def _returns(panel: SyntheticPanel) -> pd.DataFrame:
-    """Wide simple-return panel of a synthetic panel."""
+def _returns(panel: MarketPanel) -> pd.DataFrame:
+    """Wide simple-return panel of a synthetic or live panel."""
     return (
         panel.returns.pivot(index="date", columns="ticker", values="ret")
         .sort_index()
@@ -293,7 +293,7 @@ def _audit(
     horizon: int,
     scored: _Scored,
     panels: dict[str, pd.DataFrame],
-    panel: SyntheticPanel,
+    panel: MarketPanel,
     returns: pd.DataFrame,
     calendar: pd.DatetimeIndex,
     trials: int,
@@ -331,7 +331,7 @@ def _payload(candidate: Candidate) -> dict[str, Any]:
 
 
 def autoresearch(
-    panel: SyntheticPanel,
+    panel: MarketPanel,
     out_dir: str | Path = "runs/autoresearch",
     *,
     budget: int = 20,

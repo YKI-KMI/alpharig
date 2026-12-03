@@ -68,7 +68,7 @@ from alpharig.portfolio import (
     capacity_profit,
     profit_max_capacity,
 )
-from alpharig.synth.generator import SyntheticPanel
+from alpharig.data.panel import MarketPanel
 from alpharig.validation import (
     Audit,
     PurgedWalkForward,
@@ -263,7 +263,7 @@ def _decay_study(
 
 
 def _capacity(
-    panel: SyntheticPanel,
+    panel: MarketPanel,
     weights: pd.DataFrame,
     gross_bps: float,
     costs: CostModel,
@@ -334,7 +334,7 @@ def _model_summary(score: ModelScore) -> dict[str, object]:
 
 
 def run_experiment(
-    panel: SyntheticPanel,
+    panel: MarketPanel,
     config: ExperimentConfig,
     out_dir: str | Path,
     run_id: str,
@@ -345,7 +345,8 @@ def run_experiment(
     Parameters
     ----------
     panel:
-        Synthetic panel with ground truth and point-in-time plumbing.
+        Panel with point-in-time plumbing: the synthetic lab, with its ground
+        truth, or a live download.
     config:
         Declared run parameters.
     out_dir:
