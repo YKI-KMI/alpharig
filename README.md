@@ -36,6 +36,16 @@ and run `alpharig stages --verbose`.
 | 10 | Automation loop | done |
 | 11 | Release and definition of done | pending |
 
+## Verify
+
+Every stage is accepted by the same suite; no threshold is relaxed to reach
+green. The suite currently holds 184 tests and finishes in about 85 seconds.
+
+```bash
+pytest -q
+alpharig stages --verbose
+```
+
 ## Install
 
 Requires Python 3.11+.
