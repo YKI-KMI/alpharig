@@ -103,7 +103,8 @@ class ExperimentConfig:
     band:
         No-trade band in weight units.
     capital:
-        Book value the weights are measured against.
+        Book value used to express capacity in currency; the weights and the
+        P&L are fractions of this book.
     trial_budget:
         Declared search budget; the ledger refuses a third trial beyond it.
     decay_fraction:

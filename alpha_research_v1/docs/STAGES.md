@@ -35,7 +35,7 @@ The executable version of this plan is `src/alpharig/stages.py`; run
 | 7 | portfolio-costs | done | Sizing, band arithmetic, capacity break-even/peak |
 | 8 | monitoring | done | Decay half-life, alert crossing, refit cadence |
 | 9 | cli-reports | done | Full report with audit verdict on line one |
-| 10 | autoresearch | pending | Budgeted loop that can say "no promotable alpha found" |
+| 10 | autoresearch | done | Budgeted loop that can say "no promotable alpha found" |
 | 11 | release | pending | `pytest -q` green, limits documented, no advice |
 
 ---
@@ -438,15 +438,52 @@ PASS on five probes.
 
 **Goal.** Run the whole process under a budget without moving goalposts.
 
-**Build.** `alpharig autoresearch`: horizon scan per signal; labels at each
-signal's horizon; evaluate each signal and a ridge blend under the purged
-harness; try ML only where the baseline leaves structure; log every trial;
-apply the gate; audit and capacity on promoted candidates; emit a ranked
-report. Stop at the declared trial budget. Never loosen a gate. Emit
-"no promotable alpha found" when true.
+**Build.**
+- `research/loop.py`: `SignalSpec` (a builder plus whether its level is the
+  information), `autoresearch` — scan horizons per signal with Stage 4's
+  `scan_horizons`, score each signal on its own peak horizon, mark the
+  strongest audited signal as the incumbent, build a ridge blend of every
+  signal at the incumbent's horizon, gate the blend against that incumbent,
+  try a GBM challenger only where the ridge baseline clears the best-of-N
+  selection band, and audit every candidate with the five Stage 2 probes.
+- Every evaluation is written to the append-only trial ledger *before* its
+  audit runs, so the deflation and best-of-N numbers include the trial being
+  judged. The declared budget stops the loop; it is never widened.
+- `report/research.py`: the verdict-first report. `PASS` with the best
+  promotable candidate, or `FAIL: no promotable alpha found`; then the
+  horizon policy, every signal's scan, the audited ranking with break-even
+  size for promoted candidates, the gate's reason and whether ML was tried.
+- `alpharig autoresearch --out --budget --horizons` writes `trials.jsonl`
+  and `autoresearch.json` beside the report.
 
-**Gate.** Budget exhaustion stops the loop; gate cannot be bypassed; report
-ranks only audited candidates.
+**Conventions.** Capacity is the parametric break-even at
+`alpha/c` (gamma 1.5) of the candidate's own net-of-cost book, and only
+promoted candidates carry one. An IC at `h=1` and an IC at `h=5` measure
+different targets, so trials are compared only on the same horizon — the
+blend is judged against the incumbent at the incumbent's horizon, never
+across horizons. The backtest spread is twice the one-way cost, so the
+half-spread equals it.
+
+**Acceptance tests.** Thirteen in `tests/test_autoresearch.py`. The budget
+stops the loop (`budget=4` gives four trials and a `stopped` line; `budget=2`
+stops before the blend); every trial is in the ledger and `autoresearch.json`;
+ranking holds only audited, promoted candidates in IC order; no non-signal
+is promoted without a baseline; capacity appears only on promoted candidates;
+the scan covers every signal and its peak is the curve's maximum; two runs
+with the same seed give identical trials; a planted leak fails the audit and
+the report says "no promotable alpha found"; noise never triggers a GBM
+trial, while a one-signal run (band zero) does trigger and gates it; the
+report is verdict-first with the disclaimer last; the CLI runs end to end.
+
+Measured on the demo run (50 names, 320 dates, seed 7, budget 20): four
+trials — momentum@h5 IC 0.1607, reversal@h5 0.1536, volatility@h2 -0.0352,
+blend@h5 0.1759, which the gate keeps (+0.0195 = +0.99 SE) — so momentum
+is the only promotable candidate. Scans peak at h=5 for momentum (0.1607 on
+305 dates, n_eff 61.0) and reversal (0.1575 on 312 dates), h=2 for volatility
+(0.0017). ML is not tried: the ridge IC 0.1607 sits inside the best-of-4
+selection band 0.1923 at 75 scored dates, and the report says so.
+
+**Gate.** All above green.
 
 ---
 

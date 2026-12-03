@@ -32,10 +32,12 @@ from alpharig.report import (
     capacity_lines,
     load_run,
     report_lines,
+    research_lines,
     run_directory,
     run_experiment,
     stored_ic,
 )
+from alpharig.research import autoresearch as run_research
 from alpharig.stages import format_plan
 from alpharig.synth.generator import PanelSpec, SyntheticPanel, SyntheticPanelGenerator
 from alpharig.validation import Audit, PurgedWalkForward
@@ -244,9 +246,6 @@ def audit(
     target = forward_returns(returns, horizon)
     scored_ic: list[pd.Series] = []
     audit_fold = split.folds[-1].guard
-    audit_pipeline = FeaturePipeline(
-        [Winsorizer(0.01, 0.99), CrossSectionalZScore(clip=3.0)], name="audit"
-    )
     for fold in split.folds:
         pipeline = FeaturePipeline(
             [Winsorizer(0.01, 0.99), CrossSectionalZScore(clip=3.0)],
@@ -257,9 +256,9 @@ def audit(
         scored_ic.append(
             cross_sectional_ic(scored, target.loc[fold.guard.test_dates])
         )
-        if fold.guard.fold_id == audit_fold.fold_id:
-            audit_pipeline = pipeline
     ic = pd.concat(scored_ic)
+    # The last fold's pipeline is the one `fit_inside_fold` probes.
+    audit_pipeline = pipeline
 
     audit_run = Audit(subject)
     audit_run.stage_order(("data", "features", "labels", "validation"))
@@ -412,10 +411,6 @@ def capacity(
         raise typer.Exit(code=1) from exc
     for line in capacity_lines(record["capacity"]):
         typer.echo(line)
-    typer.echo(
-        f"book: gross exposure {float(record['portfolio']['gross_exposure']):.2f}x "
-        f"on {float(record['portfolio']['capital']):.2e} of capital"
-    )
     typer.echo(RESEARCH_ONLY)
 
 
@@ -497,6 +492,43 @@ def holdout(
     )
     typer.echo(f"record: {lock.path}")
     typer.echo(RESEARCH_ONLY)
+
+
+@app.command()
+def autoresearch(
+    out: Path = typer.Option(
+        Path("runs/autoresearch"),
+        "--out",
+        "-o",
+        help="Directory for the trial ledger and the search report.",
+    ),
+    panel: Optional[Path] = typer.Option(
+        None, "--panel", "-p", help="Saved synthetic panel directory; generated if omitted."
+    ),
+    stocks: int = typer.Option(60, "--stocks", help="Names when generating a panel."),
+    periods: int = typer.Option(320, "--periods", help="Periods when generating a panel."),
+    seed: int = typer.Option(7, "--seed", help="Seed for the panel and the challenger."),
+    budget: int = typer.Option(
+        20, "--budget", help="Declared trial budget; the loop stops there."
+    ),
+    horizons: str = typer.Option(
+        "1,2,5", "--horizons", help="Comma-separated horizons to scan."
+    ),
+) -> None:
+    """Search signals, horizons and models under a declared trial budget."""
+    data, _ = _panel(panel, stocks, periods, seed)
+    try:
+        grid = tuple(int(value) for value in horizons.split(",") if value.strip())
+    except ValueError as exc:
+        typer.echo(f"invalid horizons: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    try:
+        report = run_research(data, out, budget=budget, horizons=grid, seed=seed)
+    except ValueError as exc:
+        typer.echo(f"autoresearch refused: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    for line in research_lines(report):
+        typer.echo(line)
 
 
 @app.command()

@@ -112,7 +112,7 @@ STAGES: tuple[Stage, ...] = (
         title="Automation loop",
         goal="Budgeted autoresearch: horizon scan, labels, baseline, ML only where structure remains, ledger, gate, audit, capacity, ranked report.",
         gate="Stops at budget; never loosens a gate; can say 'no promotable alpha found'.",
-        status="pending",
+        status="done",
     ),
     Stage(
         number=11,

@@ -80,8 +80,8 @@ works" is checked against).
 - **YAML is the declaration, flags are the shortcut.** Supplying `--config`
   wins over the flags, its seed drives the panel and the models, and an unknown
   key is refused — the same rule `PanelSpec` follows.
-- **`autoresearch` is not stubbed.** The command arrives with the loop that
-  makes it true; a placeholder that prints "not implemented" would break the
+- **`autoresearch` is not stubbed.** The command arrived with Stage 10's
+  loop; a placeholder that printed "not implemented" would have broken the
   gate it is listed under.
 
 ## Fixed in the Stage 9 review

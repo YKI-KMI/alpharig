@@ -5,7 +5,7 @@
 alpharig is a research framework whose first job is not to find alpha. Its
 first job is to make it hard to fool ourselves. Point-in-time data, purged
 date-grouped validation, fold-only preprocessing, an append-only trial ledger,
-a single-use holdout and a leakage audit are designed into the plumbing rather than bolted on at the end. Stages 0–9 exist today: the validation
+a single-use holdout and a leakage audit are designed into the plumbing rather than bolted on at the end. Stages 0–10 exist today: the validation
 harness, the audit that tries to make each result fail, the model gate that has
 to be beaten by more than noise, the blending and regime machinery that stops
 one idea from being counted three times or dated with the future, and the
@@ -33,7 +33,7 @@ and run `alpharig stages --verbose`.
 | 7 | Positions, costs, capacity | done |
 | 8 | Live monitoring, decay, refit | done |
 | 9 | CLI and reports | done |
-| 10 | Automation loop | pending |
+| 10 | Automation loop | done |
 | 11 | Release and definition of done | pending |
 
 ## Install
@@ -333,6 +333,28 @@ print(result.describe())                       # gross, cost, net, turnover
   after 0.34 bp of cost at 0.034 turnover; the illiquid bucket sits at 5.02x
   its 7.5% limit, with break-even 1.74x and peak 0.94x.
 
+## What Stage 10 provides
+
+- **One bounded search** (`alpharig.research.autoresearch` via
+  `alpharig autoresearch`). Momentum, reversal and realised volatility are
+  each horizon-scanned with Stage 4's fit-free IC; each is then scored at its
+  own peak horizon under the purged harness. The strongest audited signal is
+  the incumbent; a ridge blend of all three is gated against it at the same
+  horizon, and a GBM challenger is fitted only where the ridge baseline
+  clears the best-of-N selection band.
+- **An append-only ledger written before the audit.** Every evaluation is
+  recorded first, so the deflation and best-of-N numbers count the trial
+  being judged. The declared `--budget` stops the loop; nothing widens it.
+- **A verdict-first report.** `PASS` with the best promotable candidate, or
+  `FAIL: autoresearch — no promotable alpha found`. Then the horizon policy,
+  each signal's scan, the audited ranking (break-even size only on promoted
+  candidates), the gate's reason and whether ML was tried.
+- **Measured on the demo run** (50 names, 320 dates, seed 7, budget 20):
+  momentum@h5 IC 0.1607, reversal@h5 0.1536, volatility@h2 −0.0352, and a
+  blend@h5 at 0.1759 that the gate keeps (+0.0195 = +0.99 SE), so momentum
+  is the only promotable candidate. ML is not tried: 0.1607 sits inside the
+  best-of-4 band 0.1923 at 75 scored dates.
+
 ## Repository layout
 
 ```
@@ -354,12 +376,13 @@ alpharig/
     portfolio/             # mappers, no-trade bands, costs, capacity
     monitor/               # decay curves, live IC monitor, refit cadence
     report/                # stored runs and the verdict-first report
+    research/              # the bounded autoresearch loop
     stages.py              # executable stage registry
     cli.py
   tests/
 ```
 
-Later stages add the automation loop (Stage 10) and the release gate (Stage 11).
+Later stages add the release gate (Stage 11).
 
 ## Data-source limits (free sources)
 
